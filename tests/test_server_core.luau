@@ -1,0 +1,221 @@
+--!strict
+local Runner = require("./luau_test_runner")
+Runner.installShims()
+
+-- Build minimal loader for Config + Server services
+local cache: { [string]: any } = {}
+local function loadWithEnv(path: string, env: { [string]: any })
+	return Runner.loadLuau(path, env)
+end
+
+local configNames = { "GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig" }
+local configFolder: { [string]: any } = {}
+for _, n in ipairs(configNames) do
+	configFolder[n] = { Name = n, _path = "src/ReplicatedStorage/Config/" .. n .. ".luau" }
+end
+function configFolder:WaitForChild(name: string) return configFolder[name] end
+
+local syncLog: { any } = {}
+local notifyLog: { any } = {}
+local remotesFolder = {
+	Data_Sync = { FireClient = function(_, plr, data) table.insert(syncLog, { plr = plr, data = data }) end },
+	Notify = { FireClient = function(_, plr, msg, color) table.insert(notifyLog, { plr = plr, msg = msg, color = color }) end },
+}
+function remotesFolder:WaitForChild(name: string) return (remotesFolder :: any)[name] end
+
+local repStorage = {
+	Config = configFolder,
+	Remotes = remotesFolder,
+	WaitForChild = function(_, name: string)
+		if name == "Config" then return configFolder end
+		if name == "Remotes" then return remotesFolder end
+		return nil
+	end,
+}
+
+local function req(target: any)
+	if typeof(target) == "table" and target._path then
+		if cache[target._path] == nil then
+			local parent = if string.find(target._path, "/Config/") then configFolder else nil
+			cache[target._path] = loadWithEnv(target._path, {
+				script = { Name = target.Name, Parent = parent },
+				require = req,
+				game = {
+					GetService = function(_, svc)
+						if svc == "ReplicatedStorage" then return repStorage end
+						if svc == "DataStoreService" then error("Disabled in offline test") end
+						if svc == "HttpService" then return { GenerateGUID = function() return "uid-1" end } end
+						return {}
+					end,
+					BindToClose = function() end,
+				},
+			})
+		end
+		return cache[target._path]
+	end
+	error("Bad require: " .. tostring(target))
+end
+
+local function loadService(path: string, extraDeps: { [string]: any }?)
+	local env = {
+		script = { Name = path, Parent = {} },
+		require = req,
+		game = {
+			GetService = function(_, svc)
+				if svc == "ReplicatedStorage" then return repStorage end
+				if svc == "DataStoreService" then error("API disabled") end
+				if svc == "HttpService" then return { GenerateGUID = function() return "uid-1" end } end
+				return {}
+			end,
+			BindToClose = function() end,
+		},
+	}
+	if extraDeps then
+		for k, v in pairs(extraDeps) do (env :: any)[k] = v end
+	end
+	return loadWithEnv(path, env)
+end
+
+local PlayerDataService = loadService("src/ServerScriptService/PlayerDataService.luau")
+local ShopService = loadService("src/ServerScriptService/ShopService.luau")
+local TrainingService = loadService("src/ServerScriptService/TrainingService.luau")
+
+PlayerDataService.Init({})
+ShopService.Init(PlayerDataService)
+TrainingService.Init(PlayerDataService)
+
+local fakePlayer = { UserId = 101, Name = "Tester" }
+local data = PlayerDataService.LoadPlayer(fakePlayer)
+Runner.assertEq(data.Money, 100, "Starts with 100 money")
+Runner.assertEq(data.EggInventory.BasicEgg, 1, "Starts with 1 BasicEgg")
+Runner.assertEq(PlayerDataService.GetData(fakePlayer), data, "GetData returns loaded profile")
+
+-- BuyEgg validations
+local badQty = ShopService.BuyEgg(fakePlayer, "BasicEgg", -5)
+Runner.assertEq(badQty.ok, false, "Rejects negative quantity")
+local badZero = ShopService.BuyEgg(fakePlayer, "BasicEgg", 0)
+Runner.assertEq(badZero.ok, false, "Rejects zero quantity")
+local badFloat = ShopService.BuyEgg(fakePlayer, "BasicEgg", 1.5)
+Runner.assertEq(badFloat.ok, false, "Rejects fractional quantity")
+local badNan = ShopService.BuyEgg(fakePlayer, "BasicEgg", 0 / 0)
+Runner.assertEq(badNan.ok, false, "Rejects NaN quantity")
+local badInf = ShopService.BuyEgg(fakePlayer, "BasicEgg", math.huge)
+Runner.assertEq(badInf.ok, false, "Rejects Inf quantity")
+local badOverMax = ShopService.BuyEgg(fakePlayer, "BasicEgg", 100)
+Runner.assertEq(badOverMax.ok, false, "Rejects quantity > 99")
+local badEggId = ShopService.BuyEgg(fakePlayer, "NonExistentEgg", 1)
+Runner.assertEq(badEggId.ok, false, "Rejects unknown eggId")
+local badEggType = ShopService.BuyEgg(fakePlayer, 123, 1)
+Runner.assertEq(badEggType.ok, false, "Rejects non-string eggId")
+
+local syncBefore = #syncLog
+local okBuy = ShopService.BuyEgg(fakePlayer, "BasicEgg", 2)
+Runner.assertEq(okBuy.ok, true, "Buys 2 BasicEggs for 50")
+Runner.assertEq(data.Money, 50, "Money deducted atomically")
+Runner.assertEq(data.EggInventory.BasicEgg, 3, "Eggs incremented")
+Runner.assertEq(#syncLog, syncBefore + 1, "SyncPlayer called on BuyEgg")
+
+local tooExpensiveEgg = ShopService.BuyEgg(fakePlayer, "SpottedEgg", 1)
+Runner.assertEq(tooExpensiveEgg.ok, false, "Rejects BuyEgg when insufficient money")
+Runner.assertEq(data.Money, 50, "Money unchanged after failed BuyEgg")
+
+-- BuyStand test
+local badStand = ShopService.BuyStand(fakePlayer, 0)
+Runner.assertEq(badStand.ok, false, "Rejects standIndex 0")
+local badStandNan = ShopService.BuyStand(fakePlayer, 0 / 0)
+Runner.assertEq(badStandNan.ok, false, "Rejects NaN standIndex")
+local badStandOwned = ShopService.BuyStand(fakePlayer, 1)
+Runner.assertEq(badStandOwned.ok, false, "Rejects already-owned Wooden Bar")
+
+local okStand = ShopService.BuyStand(fakePlayer, 2) -- Steel Bar costs 50
+Runner.assertEq(okStand.ok, true, "Buys Steel Bar")
+Runner.assertEq(data.Money, 0, "Money 0 after bar")
+Runner.assertEq(data.OwnedBar, 2, "OwnedBar = 2")
+
+local tooExpensiveStand = ShopService.BuyStand(fakePlayer, 3)
+Runner.assertEq(tooExpensiveStand.ok, false, "Rejects BuyStand when insufficient money")
+
+-- TrainingService test (Steel Bar gives 2 XP/rep)
+local rep1 = TrainingService.TrainRep(fakePlayer)
+Runner.assertEq(rep1.ok, true, "First rep succeeds")
+Runner.assertEq(rep1.xpGained, 2, "Steel Bar gives 2 XP")
+local repCooldown = TrainingService.TrainRep(fakePlayer)
+Runner.assertEq(repCooldown.ok, false, "Immediate second rep blocked by cooldown")
+
+-- UpgradeFence test
+local failFence = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(failFence.ok, false, "Rejects fence upgrade with 0 money")
+
+data.Money = 1e12
+local upg1 = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(upg1.ok, true, "Upgrades fence to level 1")
+Runner.assertEq(upg1.newLevel, 1, "Fence level 1")
+Runner.assertEq(upg1.slots, 10, "Fence level 1 gives 10 slots")
+Runner.assertEq(data.FenceLevel, 1, "Profile FenceLevel updated")
+
+local upg2 = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(upg2.ok, true, "Upgrades fence to level 2")
+local upg3 = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(upg3.ok, true, "Upgrades fence to level 3")
+local upg4 = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(upg4.ok, true, "Upgrades fence to level 4 (max)")
+Runner.assertEq(upg4.slots, 16, "Fence level 4 gives 16 slots")
+local upgMax = ShopService.UpgradeFence(fakePlayer)
+Runner.assertEq(upgMax.ok, false, "Rejects fence upgrade beyond max level")
+
+-- Training level-up & ClearPlayer test
+TrainingService.ClearPlayer(fakePlayer)
+local LevelConfig = req(configFolder.LevelConfig)
+data.OwnedBar = 10 -- Aqua Neon Bar gives 512 XP/rep
+local repLvl = TrainingService.TrainRep(fakePlayer)
+Runner.assertEq(repLvl.ok, true, "Rep after ClearPlayer succeeds")
+Runner.assertEq(repLvl.xpGained, 512, "Aqua Neon Bar gives 512 XP")
+Runner.assertEq(repLvl.leveledUp, true, "512 XP levels up from level 1")
+Runner.assertTrue((repLvl.newLevel :: number) > 1, "Level increased above 1")
+Runner.assertTrue((repLvl.newXp :: number) < LevelConfig.XpForLevel(repLvl.newLevel :: number), "Remaining XP < next level requirement")
+
+-- NotifyPlayer & UnloadPlayer & offline SavePlayer
+PlayerDataService.NotifyPlayer(fakePlayer, "Hello!")
+Runner.assertEq(#notifyLog, 1, "NotifyPlayer fired Notify remote")
+Runner.assertEq(notifyLog[1].msg, "Hello!", "NotifyPlayer message matches")
+Runner.assertEq(PlayerDataService.SavePlayer(fakePlayer), false, "Offline SavePlayer returns false without DataStore")
+
+PlayerDataService.UnloadPlayer(fakePlayer)
+Runner.assertEq(PlayerDataService.GetData(fakePlayer), nil, "UnloadPlayer clears profile")
+local unloadedBuy = ShopService.BuyEgg(fakePlayer, "BasicEgg", 1)
+Runner.assertEq(unloadedBuy.ok, false, "ShopService rejects unloaded player")
+local unloadedTrain = TrainingService.TrainRep(fakePlayer)
+Runner.assertEq(unloadedTrain.ok, false, "TrainingService rejects unloaded player")
+
+-- Mock DataStore save/load/reconcile test
+local dsStorage: { [string]: any } = {
+	player_202 = { Money = 777, Level = 3 }, -- partial saved profile to test reconciliation
+}
+local mockDs = {
+	GetAsync = function(_, k: string) return dsStorage[k] end,
+	SetAsync = function(_, k: string, v: any) dsStorage[k] = v end,
+}
+local DsPlayerDataService = loadService("src/ServerScriptService/PlayerDataService.luau", {
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "DataStoreService" then
+				return {
+					GetDataStore = function() return mockDs end,
+				}
+			end
+			return {}
+		end,
+		BindToClose = function() end,
+	},
+})
+local p202 = { UserId = 202, Name = "SavedUser" }
+local d202 = DsPlayerDataService.LoadPlayer(p202)
+Runner.assertEq(d202.Money, 777, "Restores saved Money from DataStore")
+Runner.assertEq(d202.Level, 3, "Restores saved Level from DataStore")
+Runner.assertEq(d202.EggInventory.BasicEgg, 1, "Reconciles missing EggInventory from defaults")
+d202.Money = 999
+Runner.assertEq(DsPlayerDataService.SavePlayer(p202), true, "SavePlayer returns true with DataStore")
+Runner.assertEq(dsStorage.player_202.Money, 999, "DataStore persisted updated Money")
+
+print("ALL SERVER CORE TESTS PASSED")

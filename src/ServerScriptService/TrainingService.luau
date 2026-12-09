@@ -1,0 +1,64 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = ReplicatedStorage:WaitForChild("Config")
+local GameConfig = require(Config:WaitForChild("GameConfig"))
+local LevelConfig = require(Config:WaitForChild("LevelConfig"))
+local StandsConfig = require(Config:WaitForChild("StandsConfig"))
+
+local TrainingService = {}
+local playerData: any = nil
+local lastTrainTime: { [number]: number } = {}
+
+function TrainingService.Init(dataService: any)
+	playerData = dataService
+end
+
+function TrainingService.ClearPlayer(player: Player)
+	if player then
+		lastTrainTime[player.UserId] = nil
+	end
+end
+
+function TrainingService.TrainRep(player: Player)
+	if not playerData then
+		return { ok = false, error = "Service not initialized" }
+	end
+	local now = tick()
+	local prev = lastTrainTime[player.UserId]
+	if prev ~= nil and (now - prev) < GameConfig.TrainCooldown then
+		return { ok = false, error = "Training too fast" }
+	end
+	local data = playerData.GetData(player)
+	if not data then
+		return { ok = false, error = "Profile not loaded" }
+	end
+	lastTrainTime[player.UserId] = now
+
+	local stand = StandsConfig.Get(data.OwnedBar or 1) or StandsConfig.Get(1)
+	local xpGain = stand.XpPerRep
+	data.Xp += xpGain
+
+	local leveledUp = false
+	while data.Level < LevelConfig.MaxLevel do
+		local needed = LevelConfig.XpForLevel(data.Level)
+		if data.Xp >= needed then
+			data.Xp -= needed
+			data.Level += 1
+			leveledUp = true
+		else
+			break
+		end
+	end
+
+	playerData.SyncPlayer(player)
+	return {
+		ok = true,
+		xpGained = xpGain,
+		leveledUp = leveledUp,
+		newLevel = data.Level,
+		newXp = data.Xp,
+	}
+end
+
+return TrainingService
