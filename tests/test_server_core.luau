@@ -218,4 +218,53 @@ d202.Money = 999
 Runner.assertEq(DsPlayerDataService.SavePlayer(p202), true, "SavePlayer returns true with DataStore")
 Runner.assertEq(dsStorage.player_202.Money, 999, "DataStore persisted updated Money")
 
+-- Nil player guards
+PlayerDataService.NotifyPlayer(nil :: any, "Should ignore")
+Runner.assertEq(#notifyLog, 1, "NotifyPlayer(nil) does not fire Notify remote")
+local nilTrain = TrainingService.TrainRep(nil :: any)
+Runner.assertEq(nilTrain.ok, false, "TrainingService.TrainRep(nil) returns ok=false")
+
+-- Failed GetAsync load must still return playable session profile, and SavePlayer/UnloadPlayer must NOT overwrite DataStore
+local preservedRecord = { Money = 5000, Level = 9 }
+local setAsyncCalls = 0
+local failingDsStorage: { [string]: any } = {
+	player_303 = preservedRecord,
+}
+local failingMockDs = {
+	GetAsync = function(_self, _k: string)
+		error("Transient DataStore read failure")
+	end,
+	SetAsync = function(_self, k: string, v: any)
+		setAsyncCalls += 1
+		failingDsStorage[k] = v
+	end,
+}
+local FailingDsPlayerDataService = loadService("src/ServerScriptService/PlayerDataService.luau", {
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "DataStoreService" then
+				return {
+					GetDataStore = function() return failingMockDs end,
+				}
+			end
+			return {}
+		end,
+		BindToClose = function() end,
+	},
+})
+local p303 = { UserId = 303, Name = "TransientFailUser" }
+local d303 = FailingDsPlayerDataService.LoadPlayer(p303)
+Runner.assertEq(d303.Money, 100, "Failed GetAsync still returns playable default Money")
+Runner.assertEq(d303.EggInventory.BasicEgg, 1, "Failed GetAsync still returns playable default BasicEgg")
+Runner.assertEq(FailingDsPlayerDataService.GetData(p303), d303, "Failed GetAsync still registers session profile")
+d303.Money = 250
+Runner.assertEq(FailingDsPlayerDataService.SavePlayer(p303), false, "SavePlayer refuses to overwrite DataStore when GetAsync failed")
+Runner.assertEq(setAsyncCalls, 0, "SetAsync was never called after failed load")
+Runner.assertEq(failingDsStorage.player_303.Money, 5000, "Existing DataStore Money preserved")
+FailingDsPlayerDataService.UnloadPlayer(p303)
+Runner.assertEq(setAsyncCalls, 0, "UnloadPlayer does not call SetAsync after failed load")
+Runner.assertEq(failingDsStorage.player_303.Money, 5000, "Existing DataStore Money still preserved after UnloadPlayer")
+Runner.assertEq(FailingDsPlayerDataService.GetData(p303), nil, "UnloadPlayer still clears session profile")
+
 print("ALL SERVER CORE TESTS PASSED")

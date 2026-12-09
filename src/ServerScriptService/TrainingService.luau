@@ -21,6 +21,9 @@ function TrainingService.ClearPlayer(player: Player)
 end
 
 function TrainingService.TrainRep(player: Player)
+	if not player then
+		return { ok = false, error = "Invalid player" }
+	end
 	if not playerData then
 		return { ok = false, error = "Service not initialized" }
 	end
