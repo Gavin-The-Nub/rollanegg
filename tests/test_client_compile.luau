@@ -100,4 +100,22 @@ task.wait()
 Runner.assertEq(ClientState.Data.Money, 600, "Handles update without EggInventory field")
 Runner.assertEq(#receivedData, 4, "OnChanged listener fired on fourth Update")
 
+-- 3. Test ClientState.SelectEgg
+ClientState.SelectEgg("SpottedEgg")
+task.wait()
+Runner.assertEq(ClientState.SelectedEggId, "SpottedEgg", "SelectEgg updates SelectedEggId")
+Runner.assertEq(#receivedData, 5, "SelectEgg fires OnChanged listeners")
+
+-- 4. Test ClientState.OnNotify and ClientState.Notify
+local notifications: { { msg: string, color: any } } = {}
+ClientState.OnNotify(function(msg: string, color: any)
+	table.insert(notifications, { msg = msg, color = color })
+end)
+local errColor = Color3.fromRGB(255, 95, 95)
+ClientState.Notify("Not enough cash!", errColor)
+task.wait()
+Runner.assertEq(#notifications, 1, "OnNotify listener receives notification")
+Runner.assertEq(notifications[1].msg, "Not enough cash!", "Notification message matches")
+Runner.assertEq(notifications[1].color, errColor, "Notification color matches")
+
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

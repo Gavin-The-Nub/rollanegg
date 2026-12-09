@@ -42,24 +42,27 @@ local function getLoadedProfile(player: Player): (any, string?)
 	return data, nil
 end
 
-local function refreshPlotVisuals(player: Player)
+local function getPlayerPlotModel(player: Player): (Instance?, any)
 	local plotIdx = playerPlots[player.UserId]
 	if not plotIdx then
-		return
+		return nil, nil
 	end
 	local plotsFolder = Workspace:FindFirstChild("Plots")
 	if not plotsFolder then
-		return
+		return nil, nil
 	end
 	local plotModel = plotsFolder:FindFirstChild("Plot_" .. tostring(plotIdx))
 	if not plotModel then
-		return
+		return nil, nil
 	end
 	local data = playerData.GetData(player)
 	if not data then
-		return
+		return nil, nil
 	end
+	return plotModel, data
+end
 
+local function updatePlotSigns(plotModel: Instance, player: Player, data: any)
 	local ownerLabel = plotModel:FindFirstChild("OwnerSign", true)
 	if ownerLabel and ownerLabel:IsA("TextLabel") then
 		ownerLabel.Text = player.Name .. "'s Plot"
@@ -69,6 +72,22 @@ local function refreshPlotVisuals(player: Player)
 	if cashLabel and cashLabel:IsA("TextLabel") then
 		cashLabel.Text = "$" .. NumberFormat.Format(data.PendingPlotCash or 0)
 	end
+end
+
+local function updateCashSign(player: Player)
+	local plotModel, data = getPlayerPlotModel(player)
+	if plotModel and data then
+		updatePlotSigns(plotModel, player, data)
+	end
+end
+
+local function refreshPlotVisuals(player: Player)
+	local plotModel, data = getPlayerPlotModel(player)
+	if not plotModel or not data then
+		return
+	end
+
+	updatePlotSigns(plotModel, player, data)
 
 	local maxSlots = FenceConfig.SlotsFor(data.FenceLevel or 0)
 	local padsFolder = plotModel:FindFirstChild("Pads")
@@ -120,7 +139,7 @@ local function refreshPlotVisuals(player: Player)
 				lbl.TextColor3 = rarCfg.Color
 				lbl.TextStrokeTransparency = 0.2
 				local prefix = if pet.mutation ~= "None" then ("[" .. pet.mutation .. "] ") else ""
-				lbl.Text = ("%s%s\n$%s/s"):format(prefix, pet.name, NumberFormat.Format(pet.finalIncome))
+				lbl.Text = ("%s%s\n$%s/s"):format(prefix, pet.name, NumberFormat.Format(pet.finalIncome or 0))
 				lbl.Parent = bb
 
 				model.Parent = pad
@@ -169,6 +188,10 @@ function PlotService.ReleasePlot(player: Player)
 			local padsFolder = plotModel:FindFirstChild("Pads")
 			if padsFolder then
 				for _, pad in ipairs(padsFolder:GetChildren()) do
+					if pad:IsA("BasePart") then
+						local padIdx = tonumber(string.match(pad.Name, "Pad_(%d+)")) or 0
+						pad.Transparency = if padIdx >= 1 and padIdx <= GameConfig.BasePetSlots then 0 else 0.7
+					end
 					local vis = pad:FindFirstChild("PetVisual")
 					if vis then vis:Destroy() end
 				end
@@ -242,7 +265,7 @@ function PlotService.SellPet(player: Player, petUid: any)
 			data.PlacedPets[k] = nil
 		end
 	end
-	local sellValue = math.max(5, math.floor(pet.finalIncome * 10))
+	local sellValue = math.max(5, math.floor((pet.finalIncome or 0) * 10))
 	data.PetInventory[petUid] = nil
 	data.Money += sellValue
 	refreshPlotVisuals(player)
@@ -305,7 +328,7 @@ function PlotService.TickIncome(dt: number)
 				end
 				if perSec > 0 then
 					data.PendingPlotCash = (data.PendingPlotCash or 0) + perSec * dt
-					refreshPlotVisuals(player)
+					updateCashSign(player)
 				end
 			end
 		end

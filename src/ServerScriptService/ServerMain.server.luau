@@ -156,6 +156,7 @@ end)
 
 game:BindToClose(function()
 	for _, p in ipairs(Players:GetPlayers()) do
+		RollService.ClearPlayer(p)
 		PlayerDataService.SavePlayer(p)
 	end
 end)
@@ -163,17 +164,21 @@ end)
 -- Passive income tick + periodic sync & autosave
 task.spawn(function()
 	local elapsedAutoSave = 0
+	local lastTick = os.clock()
 	while true do
 		task.wait(GameConfig.PlotTickInterval)
-		PlotService.TickIncome(GameConfig.PlotTickInterval)
+		local now = os.clock()
+		local dt = now - lastTick
+		lastTick = now
+		PlotService.TickIncome(dt)
 		for _, p in ipairs(Players:GetPlayers()) do
 			PlayerDataService.SyncPlayer(p)
 		end
-		elapsedAutoSave += GameConfig.PlotTickInterval
+		elapsedAutoSave += dt
 		if elapsedAutoSave >= GameConfig.AutoSaveInterval then
 			elapsedAutoSave = 0
 			for _, p in ipairs(Players:GetPlayers()) do
-				PlayerDataService.SavePlayer(p)
+				task.spawn(PlayerDataService.SavePlayer, p)
 			end
 		end
 	end

@@ -69,7 +69,7 @@ function RollController.Init(rootGui: ScreenGui)
 	barFill.Parent = barBg
 
 	local rollBtn = Instance.new("TextButton")
-	rollBtn.Size = UDim2.fromScale(0.9, 0.38)
+	rollBtn.Size = UDim2.fromScale(0.60, 0.38)
 	rollBtn.Position = UDim2.fromScale(0.05, 0.54)
 	rollBtn.BackgroundColor3 = Color3.fromRGB(255, 155, 45)
 	rollBtn.Font = Enum.Font.GothamBlack
@@ -77,6 +77,30 @@ function RollController.Init(rootGui: ScreenGui)
 	rollBtn.TextScaled = true
 	rollBtn.Text = "RELEASE EGG!"
 	rollBtn.Parent = meterFrame
+
+	local cancelBtn = Instance.new("TextButton")
+	cancelBtn.Size = UDim2.fromScale(0.26, 0.38)
+	cancelBtn.Position = UDim2.fromScale(0.69, 0.54)
+	cancelBtn.BackgroundColor3 = Color3.fromRGB(165, 65, 65)
+	cancelBtn.Font = Enum.Font.GothamBlack
+	cancelBtn.TextColor3 = Color3.new(1, 1, 1)
+	cancelBtn.TextScaled = true
+	cancelBtn.Text = "Cancel"
+	cancelBtn.Parent = meterFrame
+
+	local skipBtn = Instance.new("TextButton")
+	skipBtn.Size = UDim2.fromOffset(140, 42)
+	skipBtn.Position = UDim2.new(0.5, -70, 0.84, 0)
+	skipBtn.BackgroundColor3 = Color3.fromRGB(60, 70, 90)
+	skipBtn.Font = Enum.Font.GothamBlack
+	skipBtn.TextColor3 = Color3.new(1, 1, 1)
+	skipBtn.TextScaled = true
+	skipBtn.Text = "Skip"
+	skipBtn.Visible = false
+	skipBtn.Parent = rootGui
+	local sc = Instance.new("UICorner")
+	sc.CornerRadius = UDim.new(0, 10)
+	sc.Parent = skipBtn
 
 	-- Hatch Reveal Banner
 	local hatchCard = Instance.new("Frame")
@@ -108,6 +132,7 @@ function RollController.Init(rootGui: ScreenGui)
 
 	local meterVal = 0.5
 	local meterActive = false
+	local skipRequested = false
 	RunService.RenderStepped:Connect(function()
 		if meterActive then
 			meterVal = 0.5 + 0.5 * math.sin(os.clock() * 4.2)
@@ -115,60 +140,103 @@ function RollController.Init(rootGui: ScreenGui)
 		end
 	end)
 
+	cancelBtn.MouseButton1Click:Connect(function()
+		meterActive = false
+		meterFrame.Visible = false
+	end)
+
+	skipBtn.MouseButton1Click:Connect(function()
+		skipRequested = true
+	end)
+
 	local function executeRoll()
 		if isRolling then return end
 		meterActive = false
 		meterFrame.Visible = false
 		isRolling = true
+		skipRequested = false
 
-		local res = RollStart:InvokeServer(ClientState.SelectedEggId, meterVal)
-		if not res or not res.ok then
-			isRolling = false
-			return
-		end
-
-		local eggPart = spawnEggVisual(res.eggId)
+		local eggPart: BasePart? = nil
 		local cam = Workspace.CurrentCamera
 		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
-		if cam then
-			cam.CameraType = Enum.CameraType.Scriptable
-		end
 
-		local traj = res.trajectory
-		local duration = res.duration
-		local startTime = os.clock()
-		while true do
-			local elapsed = os.clock() - startTime
-			local alpha = math.clamp(elapsed / duration, 0, 1)
-			local exactIdx = 1 + alpha * (#traj - 1)
-			local i0 = math.floor(exactIdx)
-			local i1 = math.min(#traj, i0 + 1)
-			local frac = exactIdx - i0
-			local p0 = traj[i0]
-			local p1 = traj[i1]
-			local pos = p0.pos:Lerp(p1.pos, frac)
-			local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
-			eggPart.CFrame = CFrame.new(pos) * CFrame.Angles(-rot, 0, 0)
+		local ok, err = pcall(function()
+			local res = RollStart:InvokeServer(ClientState.SelectedEggId, meterVal)
+			if not res or not res.ok then
+				ClientState.Notify((res and res.error) or "Could not start roll", Color3.fromRGB(255, 95, 95))
+				return
+			end
+
+			eggPart = spawnEggVisual(res.eggId)
 			if cam then
-				local camPos = pos + Vector3.new(14, 10, 20)
-				cam.CFrame = CFrame.lookAt(camPos, pos + Vector3.new(0, 0, -12))
+				cam.CameraType = Enum.CameraType.Scriptable
 			end
-			if alpha >= 1 then
-				break
+
+			skipBtn.Visible = true
+			local traj = res.trajectory
+			local duration = math.max(0.05, res.duration or 1)
+			local startTime = os.clock()
+			while not skipRequested do
+				local elapsed = os.clock() - startTime
+				local alpha = math.clamp(elapsed / duration, 0, 1)
+				local exactIdx = 1 + alpha * (#traj - 1)
+				local i0 = math.floor(exactIdx)
+				local i1 = math.min(#traj, i0 + 1)
+				local frac = exactIdx - i0
+				local p0 = traj[i0]
+				local p1 = traj[i1]
+				local pos = p0.pos:Lerp(p1.pos, frac)
+				local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
+				if eggPart then
+					eggPart.CFrame = CFrame.new(pos) * CFrame.Angles(-rot, 0, 0)
+				end
+				if cam then
+					local camPos = pos + Vector3.new(14, 10, 20)
+					cam.CFrame = CFrame.lookAt(camPos, pos + Vector3.new(0, 0, -12))
+				end
+				if alpha >= 1 then
+					break
+				end
+				RunService.RenderStepped:Wait()
 			end
-			RunService.RenderStepped:Wait()
+			skipBtn.Visible = false
+
+			if #traj > 0 then
+				local finalPt = traj[#traj]
+				if eggPart then
+					eggPart.CFrame = CFrame.new(finalPt.pos) * CFrame.Angles(-finalPt.rotX, 0, 0)
+				end
+				if cam then
+					local camPos = finalPt.pos + Vector3.new(14, 10, 20)
+					cam.CFrame = CFrame.lookAt(camPos, finalPt.pos + Vector3.new(0, 0, -12))
+				end
+			end
+
+			local finishRes = RollFinish:InvokeServer(res.rollId)
+			if not finishRes or not finishRes.ok then
+				ClientState.Notify((finishRes and finishRes.error) or "Could not finish roll", Color3.fromRGB(255, 95, 95))
+				return
+			end
+
+			local rar = RarityConfig.Get(res.pet.rarity)
+			hatchTitle.Text = ("%s (%s)"):format(res.pet.name, res.pet.rarity)
+			hatchTitle.TextColor3 = rar.Color
+			local mutText = if res.pet.mutation ~= "None" then ("[%s] "):format(res.pet.mutation) else ""
+			hatchBody.Text = ("%sZone: %s\nIncome: $%s/s"):format(mutText, res.zoneName, NumberFormat.Format(res.pet.finalIncome))
+			hatchCard.Visible = true
+			task.wait(2.4)
+		end)
+
+		if not ok then
+			warn("[RollController] Roll error: " .. tostring(err))
+			ClientState.Notify("Roll failed", Color3.fromRGB(255, 95, 95))
 		end
 
-		RollFinish:InvokeServer(res.rollId)
-		local rar = RarityConfig.Get(res.pet.rarity)
-		hatchTitle.Text = ("%s (%s)"):format(res.pet.name, res.pet.rarity)
-		hatchTitle.TextColor3 = rar.Color
-		local mutText = if res.pet.mutation ~= "None" then ("[%s] "):format(res.pet.mutation) else ""
-		hatchBody.Text = ("%sZone: %s\nIncome: $%s/s"):format(mutText, res.zoneName, NumberFormat.Format(res.pet.finalIncome))
-		hatchCard.Visible = true
-		task.wait(2.4)
+		skipBtn.Visible = false
 		hatchCard.Visible = false
-		eggPart:Destroy()
+		if eggPart then
+			eggPart:Destroy()
+		end
 		if cam then
 			cam.CameraType = prevCamType
 		end
@@ -177,21 +245,24 @@ function RollController.Init(rootGui: ScreenGui)
 
 	rollBtn.MouseButton1Click:Connect(executeRoll)
 
-	local ramp = Workspace:WaitForChild("LaunchRamp", 10)
-	if ramp then
-		local prompt = ramp:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if prompt then
-			prompt.Triggered:Connect(function()
-				if isRolling then return end
-				local inv = ClientState.Data.EggInventory or {}
-				if (inv[ClientState.SelectedEggId] or 0) <= 0 then
-					return
-				end
-				meterActive = true
-				meterFrame.Visible = true
-			end)
+	task.spawn(function()
+		local ramp = Workspace:WaitForChild("LaunchRamp", 10)
+		if ramp then
+			local prompt = ramp:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if prompt then
+				prompt.Triggered:Connect(function()
+					if isRolling then return end
+					local inv = ClientState.Data.EggInventory or {}
+					if (inv[ClientState.SelectedEggId] or 0) <= 0 then
+						ClientState.Notify("No eggs left! Buy one at the Shop.", Color3.fromRGB(255, 185, 75))
+						return
+					end
+					meterActive = true
+					meterFrame.Visible = true
+				end)
+			end
 		end
-	end
+	end)
 end
 
 return RollController

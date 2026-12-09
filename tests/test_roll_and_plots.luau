@@ -226,13 +226,14 @@ function serverFolder:WaitForChild(name: string)
 end
 
 local serverModuleCache: { [string]: any } = {}
+local bindToCloseCb: (() -> ())? = nil
 local mockGame: any
 mockGame = {
 	GetService = function(_, svc: string)
 		if svc == "Players" then return fakePlayersService end
 		return fakeServices(svc)
 	end,
-	BindToClose = function() end,
+	BindToClose = function(_, cb) bindToCloseCb = cb end,
 }
 
 local function serverReq(target: any)
@@ -316,6 +317,30 @@ local trainRes2 = remotesFolder.Train_Rep.OnServerInvoke(livePlayer)
 Runner.assertEq(trainRes2.ok, false, "Second Train_Rep blocked by TrainingService cooldown")
 Runner.assertEq(trainRes2.error, "Training too fast", "Train_Rep uses TrainingService cooldown rather than RF debounce")
 
+-- BindToClose finalizes active roll before saving
+local liveData = srvPDS.GetData(livePlayer)
+local petsBeforeBind = 0
+for _ in pairs(liveData.PetInventory) do petsBeforeBind += 1 end
+local rollStartRes = remotesFolder.Roll_Start.OnServerInvoke(livePlayer, "BasicEgg", 0.5)
+Runner.assertEq(rollStartRes.ok, true, "Started roll before BindToClose")
+local saveCheckedDuringBind = false
+local origSave = srvPDS.SavePlayer
+srvPDS.SavePlayer = function(p: any)
+	if p == livePlayer then
+		local countNow = 0
+		for _ in pairs(srvPDS.GetData(p).PetInventory) do countNow += 1 end
+		Runner.assertEq(countNow, petsBeforeBind + 1, "BindToClose finalized active roll before SavePlayer")
+		saveCheckedDuringBind = true
+	end
+	origSave(p)
+end
+Runner.assertTrue(bindToCloseCb ~= nil, "ServerMain registered BindToClose")
+if bindToCloseCb then
+	bindToCloseCb()
+end
+srvPDS.SavePlayer = origSave
+Runner.assertTrue(saveCheckedDuringBind, "BindToClose invoked SavePlayer for active player")
+
 -- PlayerRemoving clears state and frees plot
 livePlayer._inGame = false
 for _, cb in ipairs(playerRemovingHandlers) do cb(livePlayer) end
@@ -326,5 +351,175 @@ Runner.assertEq(srvPDS.GetData(livePlayer), nil, "Data unloaded on PlayerRemovin
 for _, t in ipairs(spawnedThreads) do
 	pcall(realTask.cancel, t)
 end
+
+-- PlotService visual caching (TickIncome does not destroy PetVisual) & ReleasePlot pad transparency reset
+local destroyCount = 0
+local function makeMockInstance(className: string, name: string)
+	local inst: any = {
+		ClassName = className,
+		Name = name,
+		Transparency = 0,
+		Text = "",
+		CFrame = setmetatable({ Position = Vector3.new(0, 0, 0) }, {
+			__add = function(a, b) return a.Position + b end,
+		}),
+		_children = {},
+	}
+	function inst:IsA(cls: string): boolean
+		if inst.ClassName == cls then return true end
+		if cls == "BasePart" and inst.ClassName == "Part" then return true end
+		return false
+	end
+	function inst:GetChildren()
+		return inst._children
+	end
+	function inst:FindFirstChild(childName: string, recursive: boolean?)
+		for _, ch in ipairs(inst._children) do
+			if ch.Name == childName then
+				return ch
+			end
+			if recursive then
+				local found = ch:FindFirstChild(childName, true)
+				if found then return found end
+			end
+		end
+		return nil
+	end
+	function inst:Destroy()
+		destroyCount += 1
+		if inst._parent then
+			for i, ch in ipairs(inst._parent._children) do
+				if ch == inst then
+					table.remove(inst._parent._children, i)
+					break
+				end
+			end
+			inst._parent = nil
+		end
+	end
+	return setmetatable(inst, {
+		__newindex = function(t, k, v)
+			if k == "Parent" then
+				if t._parent then
+					for i, ch in ipairs(t._parent._children) do
+						if ch == t then
+							table.remove(t._parent._children, i)
+							break
+						end
+					end
+				end
+				t._parent = v
+				if v and v._children then
+					table.insert(v._children, t)
+				end
+			else
+				rawset(t, k, v)
+			end
+		end,
+	})
+end
+
+local MockInstance = {
+	new = function(cls: string)
+		return makeMockInstance(cls, cls)
+	end,
+}
+local MockUDim2 = {
+	fromOffset = function(x: number, y: number) return { X = x, Y = y } end,
+	fromScale = function(x: number, y: number) return { X = x, Y = y } end,
+}
+local MockEnum = {
+	PartType = { Ball = "Ball" },
+	Material = { Neon = "Neon", SmoothPlastic = "SmoothPlastic" },
+	Font = { GothamBold = "GothamBold" },
+}
+
+local plotsFolder = makeMockInstance("Folder", "Plots")
+local plot1Model = makeMockInstance("Model", "Plot_1")
+plot1Model.Parent = plotsFolder
+local ownerSign = makeMockInstance("TextLabel", "OwnerSign")
+ownerSign.Parent = plot1Model
+local cashSign = makeMockInstance("TextLabel", "CashSign")
+cashSign.Parent = plot1Model
+local padsFolder = makeMockInstance("Folder", "Pads")
+padsFolder.Parent = plot1Model
+local padsByIndex: { [number]: any } = {}
+for i = 1, 16 do
+	local p = makeMockInstance("Part", "Pad_" .. tostring(i))
+	p.Transparency = if i <= 8 then 0 else 0.7
+	p.Parent = padsFolder
+	padsByIndex[i] = p
+end
+
+local mockWorkspace = {
+	FindFirstChild = function(_, name: string)
+		if name == "Plots" then return plotsFolder end
+		return nil
+	end,
+}
+
+local function loadWithVisualWorkspace(path: string, envExtra: { [string]: any }?)
+	local env: { [string]: any } = {
+		script = { Name = path, Parent = {} },
+		Instance = MockInstance,
+		UDim2 = MockUDim2,
+		Enum = MockEnum,
+		require = function(target: any)
+			if typeof(target) == "table" and target._path then
+				return req(target)
+			end
+			error("Unknown require")
+		end,
+		game = {
+			GetService = function(_, s: string)
+				if s == "Workspace" then return mockWorkspace end
+				return fakeServices(s)
+			end,
+			BindToClose = function() end,
+		},
+	}
+	if envExtra then
+		for k, v in pairs(envExtra) do env[k] = v end
+	end
+	return Runner.loadLuau(path, env)
+end
+
+local visPDS = loadWithVisualWorkspace("src/ServerScriptService/PlayerDataService.luau")
+local visPlotSvc = loadWithVisualWorkspace("src/ServerScriptService/PlotService.luau")
+visPlotSvc.Init(visPDS)
+
+local visPlayer = { UserId = 808, Name = "VisTester" }
+local visData = visPDS.LoadPlayer(visPlayer)
+visData.FenceLevel = 2 -- unlocks extra pads (> BasePetSlots)
+visData.PetInventory["pet-vis-1"] = {
+	petId = "Wolf",
+	name = "Wolf",
+	rarity = "Common",
+	mutation = "None",
+	finalIncome = 5,
+}
+Runner.assertEq(visPlotSvc.AssignPlot(visPlayer), 1, "Assigned Plot_1 with Workspace visuals")
+Runner.assertEq(visPlotSvc.PlacePet(visPlayer, "pet-vis-1", 1).ok, true, "Placed pet on Pad_1")
+
+local petVisualBefore = padsByIndex[1]:FindFirstChild("PetVisual")
+Runner.assertTrue(petVisualBefore ~= nil, "PetVisual created on Pad_1 after PlacePet")
+Runner.assertEq(padsByIndex[9].Transparency, 0, "Pad_9 unlocked when FenceLevel=2")
+Runner.assertEq(padsByIndex[10].Transparency, 0, "Pad_10 unlocked when FenceLevel=2")
+
+local destroysBeforeTick = destroyCount
+visPlotSvc.TickIncome(2.0)
+local petVisualAfter = padsByIndex[1]:FindFirstChild("PetVisual")
+Runner.assertEq(petVisualAfter, petVisualBefore, "TickIncome preserves existing PetVisual without recreating it")
+Runner.assertEq(destroyCount, destroysBeforeTick, "TickIncome does not destroy PetVisual")
+Runner.assertEq(cashSign.Text, "$10", "TickIncome updates CashSign.Text")
+
+visPlotSvc.ReleasePlot(visPlayer)
+Runner.assertEq(padsByIndex[1]:FindFirstChild("PetVisual"), nil, "ReleasePlot destroys PetVisual")
+Runner.assertEq(cashSign.Text, "$0", "ReleasePlot resets CashSign.Text to $0")
+Runner.assertEq(ownerSign.Text, "Empty Plot", "ReleasePlot resets OwnerSign.Text")
+Runner.assertEq(padsByIndex[1].Transparency, 0, "ReleasePlot keeps Pad_1..8 transparency at 0")
+Runner.assertEq(padsByIndex[8].Transparency, 0, "ReleasePlot keeps Pad_8 transparency at 0")
+Runner.assertEq(padsByIndex[9].Transparency, 0.7, "ReleasePlot resets Pad_9 transparency to 0.7")
+Runner.assertEq(padsByIndex[10].Transparency, 0.7, "ReleasePlot resets Pad_10 transparency to 0.7")
 
 print("ALL ROLL AND PLOT TESTS PASSED")

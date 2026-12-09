@@ -43,6 +43,15 @@ def get_cframe_y(item: ET.Element) -> float:
     return float(y_el.text)
 
 
+def verify_script(parent: ET.Element, name: str, cls: str, path: Path, label: str):
+    scr = find_child(parent, name)
+    assert scr is not None and scr.attrib.get("class") == cls, f"Missing {label}"
+    src = get_prop(scr, "Source")
+    expected_src = path.read_text(encoding="utf-8")
+    assert src is not None and src.text is not None, f"Empty {label}"
+    assert src.text == expected_src, f"Source mismatch for {label} ({path})"
+
+
 def verify_basepart_xml(item: ET.Element):
     cls = item.attrib.get("class")
     name_el = get_prop(item, "Name")
@@ -141,16 +150,10 @@ def main():
     assert cfg is not None and shared is not None and rem is not None
 
     for p in sorted((SRC / "ReplicatedStorage/Config").glob("*.luau")):
-        mod = find_child(cfg, p.stem)
-        assert mod is not None and mod.attrib.get("class") == "ModuleScript", f"Missing Config.{p.stem}"
-        src = get_prop(mod, "Source")
-        assert src is not None and src.text and len(src.text.strip()) > 0, f"Empty Config.{p.stem}"
+        verify_script(cfg, p.stem, "ModuleScript", p, f"Config.{p.stem}")
 
     for p in sorted((SRC / "ReplicatedStorage/Shared").glob("*.luau")):
-        mod = find_child(shared, p.stem)
-        assert mod is not None and mod.attrib.get("class") == "ModuleScript", f"Missing Shared.{p.stem}"
-        src = get_prop(mod, "Source")
-        assert src is not None and src.text and len(src.text.strip()) > 0, f"Empty Shared.{p.stem}"
+        verify_script(shared, p.stem, "ModuleScript", p, f"Shared.{p.stem}")
 
     for ev in ("Data_Sync", "Notify"):
         el = find_child(rem, ev)
@@ -172,10 +175,7 @@ def main():
             exp_name, exp_cls = p.name[:-12], "Script"
         else:
             exp_name, exp_cls = p.stem, "ModuleScript"
-        scr = find_child(sss, exp_name)
-        assert scr is not None and scr.attrib.get("class") == exp_cls, f"Missing ServerScriptService.{exp_name}"
-        src = get_prop(scr, "Source")
-        assert src is not None and src.text and len(src.text.strip()) > 0, f"Empty ServerScriptService.{exp_name}"
+        verify_script(sss, exp_name, exp_cls, p, f"ServerScriptService.{exp_name}")
 
     sp = find_child(root, "StarterPlayer")
     assert sp is not None, "StarterPlayer missing"
@@ -188,10 +188,7 @@ def main():
             exp_name, exp_cls = p.name[:-12], "LocalScript"
         else:
             exp_name, exp_cls = p.stem, "ModuleScript"
-        scr = find_child(client_folder, exp_name)
-        assert scr is not None and scr.attrib.get("class") == exp_cls, f"Missing Client.{exp_name}"
-        src = get_prop(scr, "Source")
-        assert src is not None and src.text and len(src.text.strip()) > 0, f"Empty Client.{exp_name}"
+        verify_script(client_folder, exp_name, exp_cls, p, f"Client.{exp_name}")
 
     print("PLACE VERIFICATION PASSED")
 

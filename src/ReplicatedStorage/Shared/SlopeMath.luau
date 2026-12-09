@@ -1,6 +1,7 @@
 --!strict
 local AreasConfig = require(script.Parent.Parent.Config.AreasConfig)
 local GameConfig = require(script.Parent.Parent.Config.GameConfig)
+local RollMeterMath = require(script.Parent.RollMeterMath)
 
 local SlopeMath = {}
 
@@ -40,14 +41,14 @@ function SlopeMath.LogicalToWorld(logicalDistance: number, lateralOffset: number
 end
 
 function SlopeMath.ComputeTargetDistance(pushPower: number, eggMultiplier: number, meterNormalized: number, variance: number?): number
-	local mult = 0.65 + 0.60 * math.clamp(meterNormalized, 0, 1)
+	local mult = RollMeterMath.EvaluateMultiplier(meterNormalized)
 	local var = 1 + math.clamp(variance or 0, -0.03, 0.03)
 	local raw = pushPower * math.max(1, eggMultiplier) * mult * var
 	return math.clamp(raw, AreasConfig.StartGap, AreasConfig.TotalDistance)
 end
 
 function SlopeMath.SampleTrajectory(targetDistance: number, numSteps: number?, lateralOffset: number?): { { pos: Vector3, rotX: number } }
-	local steps = numSteps or 60
+	local steps = math.max(1, math.floor(numSteps or 60))
 	local points = table.create(steps + 1)
 	local xOff = lateralOffset or 0
 	local spin = 0

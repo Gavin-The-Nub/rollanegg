@@ -13,7 +13,14 @@ local ClientState = {
 	},
 	SelectedEggId = "BasicEgg",
 	Listeners = {} :: { (any) -> () },
+	NotifyListeners = {} :: { (string, Color3?) -> () },
 }
+
+local function emitChanged()
+	for _, fn in ipairs(ClientState.Listeners) do
+		task.spawn(fn, ClientState.Data)
+	end
+end
 
 function ClientState.Update(newData: any)
 	ClientState.Data = newData
@@ -26,13 +33,28 @@ function ClientState.Update(newData: any)
 			end
 		end
 	end
-	for _, fn in ipairs(ClientState.Listeners) do
-		task.spawn(fn, ClientState.Data)
+	emitChanged()
+end
+
+function ClientState.SelectEgg(eggId: string)
+	if typeof(eggId) == "string" and eggId ~= "" then
+		ClientState.SelectedEggId = eggId
+		emitChanged()
 	end
 end
 
 function ClientState.OnChanged(fn: (any) -> ())
 	table.insert(ClientState.Listeners, fn)
+end
+
+function ClientState.OnNotify(fn: (string, Color3?) -> ())
+	table.insert(ClientState.NotifyListeners, fn)
+end
+
+function ClientState.Notify(msg: string, color: Color3?)
+	for _, fn in ipairs(ClientState.NotifyListeners) do
+		task.spawn(fn, msg, color)
+	end
 end
 
 return ClientState

@@ -93,6 +93,12 @@ Runner.assertTrue(traj[1].pos.Y > traj[#traj].pos.Y, "Trajectory descends")
 Runner.assertTrue(traj[#traj].rotX > traj[1].rotX, "Spin increases along trajectory")
 local trajDefault = SlopeMath.SampleTrajectory(500)
 Runner.assertEq(#trajDefault, 61, "Default SampleTrajectory has 61 points")
+local trajZero = SlopeMath.SampleTrajectory(500, 0)
+Runner.assertEq(#trajZero, 2, "SampleTrajectory(500, 0) clamps steps to 1 (2 points)")
+for idx, pt in ipairs(trajZero) do
+	Runner.assertTrue(pt.pos.X == pt.pos.X and pt.pos.Y == pt.pos.Y and pt.pos.Z == pt.pos.Z, "Trajectory point " .. idx .. " pos has no NaN")
+	Runner.assertTrue(pt.rotX == pt.rotX, "Trajectory point " .. idx .. " rotX has no NaN")
+end
 
 -- RollMeterMath tests
 Runner.assertNear(RollMeterMath.EvaluateMultiplier(0), 0.65, 1e-4, "0 meter -> 0.65")
@@ -131,5 +137,10 @@ Runner.assertEq(NumberFormat.Format(1000), "1K", "Format 1000 -> 1K")
 Runner.assertEq(NumberFormat.Format(1500), "1.5K", "Format 1.5K")
 Runner.assertEq(NumberFormat.Format(2500000), "2.5M", "Format 2.5M")
 Runner.assertEq(NumberFormat.Format(3000000000), "3B", "Format 3B")
+Runner.assertEq(NumberFormat.Format(999.96), "1K", "Format 999.96 -> 1K")
+Runner.assertEq(NumberFormat.Format(999950), "1M", "Format 999950 -> 1M")
+Runner.assertEq(NumberFormat.Format(math.huge), "INF", "Format +inf -> INF")
+Runner.assertEq(NumberFormat.Format(-math.huge), "-INF", "Format -inf -> -INF")
+Runner.assertEq(NumberFormat.Format(1e40), "10000000Dc", "Format very large float without %d overflow")
 
 print("ALL SHARED TESTS PASSED")

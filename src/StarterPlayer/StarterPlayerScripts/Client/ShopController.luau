@@ -80,6 +80,14 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 	layout.Padding = UDim.new(0, 6)
 	layout.Parent = scroll
 
+	local function notifyIfError(res: any, fallback: string): boolean
+		if res and res.ok then
+			return false
+		end
+		ClientState.Notify((res and res.error) or fallback, Color3.fromRGB(255, 95, 95))
+		return true
+	end
+
 	local function render()
 		tabEggs.BackgroundColor3 = if activeTab == "Eggs" then ACTIVE_COLOR else INACTIVE_COLOR
 		tabBars.BackgroundColor3 = if activeTab == "Bars" then ACTIVE_COLOR else INACTIVE_COLOR
@@ -117,8 +125,8 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 				buyBtn.Parent = row
 				buyBtn.MouseButton1Click:Connect(function()
 					local res = ShopBuyEgg:InvokeServer(egg.Id, 1)
-					if res and res.ok then
-						ClientState.SelectedEggId = egg.Id
+					if not notifyIfError(res, "Purchase failed") then
+						ClientState.SelectEgg(egg.Id)
 					end
 				end)
 			end
@@ -151,7 +159,11 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 				buyBtn.Text = if owned >= idx then "OWNED" else ("$" .. NumberFormat.Format(stand.Price))
 				buyBtn.Parent = row
 				buyBtn.MouseButton1Click:Connect(function()
-					ShopBuyStand:InvokeServer(idx)
+					if owned >= idx then
+						return
+					end
+					local res = ShopBuyStand:InvokeServer(idx)
+					notifyIfError(res, "Purchase failed")
 				end)
 			end
 		else
@@ -175,14 +187,18 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 			local buyBtn = Instance.new("TextButton")
 			buyBtn.Size = UDim2.new(0.28, 0, 0.72, 0)
 			buyBtn.Position = UDim2.new(0.7, 0, 0.14, 0)
-			buyBtn.BackgroundColor3 = Color3.fromRGB(55, 175, 95)
+			buyBtn.BackgroundColor3 = if nextUpg then Color3.fromRGB(55, 175, 95) else Color3.fromRGB(90, 96, 110)
 			buyBtn.Font = Enum.Font.GothamBlack
 			buyBtn.TextColor3 = Color3.new(1, 1, 1)
 			buyBtn.TextScaled = true
 			buyBtn.Text = if nextUpg then ("$" .. NumberFormat.Format(nextUpg.Price)) else "MAX"
 			buyBtn.Parent = row
 			buyBtn.MouseButton1Click:Connect(function()
-				PlotUpgradeFence:InvokeServer()
+				if nextUpg == nil then
+					return
+				end
+				local res = PlotUpgradeFence:InvokeServer()
+				notifyIfError(res, "Upgrade failed")
 			end)
 		end
 	end
@@ -192,16 +208,18 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 	tabPlot.MouseButton1Click:Connect(function() activeTab = "Plot"; render() end)
 	ClientState.OnChanged(function() if panel.Visible then render() end end)
 
-	local shopModel = Workspace:WaitForChild("Shop", 10)
-	if shopModel then
-		local prompt = shopModel:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if prompt then
-			prompt.Triggered:Connect(function()
-				panel.Visible = true
-				render()
-			end)
+	task.spawn(function()
+		local shopModel = Workspace:WaitForChild("Shop", 10)
+		if shopModel then
+			local prompt = shopModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if prompt then
+				prompt.Triggered:Connect(function()
+					panel.Visible = true
+					render()
+				end)
+			end
 		end
-	end
+	end)
 
 	return function()
 		panel.Visible = not panel.Visible

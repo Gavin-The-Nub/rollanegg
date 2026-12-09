@@ -8,11 +8,6 @@ local TrainRep = Remotes:WaitForChild("Train_Rep") :: RemoteFunction
 local TrainingController = {}
 
 function TrainingController.Init(rootGui: ScreenGui)
-	local stationsFolder = Workspace:WaitForChild("TrainingStations", 10)
-	if not stationsFolder then
-		return
-	end
-
 	local function doRep()
 		local res = TrainRep:InvokeServer()
 		if res and res.ok then
@@ -31,11 +26,17 @@ function TrainingController.Init(rootGui: ScreenGui)
 		end
 	end
 
-	for _, station in ipairs(stationsFolder:GetDescendants()) do
-		if station:IsA("ProximityPrompt") then
-			station.Triggered:Connect(doRep)
+	task.spawn(function()
+		local stationsFolder = Workspace:WaitForChild("TrainingStations", 10)
+		if not stationsFolder then
+			return
 		end
-	end
+		for _, station in ipairs(stationsFolder:GetDescendants()) do
+			if station:IsA("ProximityPrompt") then
+				station.Triggered:Connect(doRep)
+			end
+		end
+	end)
 end
 
 return TrainingController

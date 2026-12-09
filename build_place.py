@@ -30,11 +30,6 @@ def add_bool(props: ET.Element, name: str, val: bool):
     el.text = "true" if val else "false"
 
 
-def add_int(props: ET.Element, name: str, val: int):
-    el = ET.SubElement(props, "int", {"name": name})
-    el.text = str(val)
-
-
 def add_float(props: ET.Element, name: str, val: float):
     el = ET.SubElement(props, "float", {"name": name})
     el.text = f"{val:.6g}"
@@ -177,6 +172,17 @@ def make_script(cls: str, name: str, path: Path) -> ET.Element:
     return item
 
 
+def parse_game_config() -> dict[str, float]:
+    src = (SRC / "ReplicatedStorage/Config/GameConfig.luau").read_text(encoding="utf-8")
+    keys = ("SlopeStartZ", "SlopeStartY", "SlopeEndZ", "SlopeEndY")
+    cfg: dict[str, float] = {}
+    for key in keys:
+        m = re.search(rf"{key}\s*=\s*(-?\d+(?:\.\d+)?)", src)
+        assert m is not None, f"Failed to parse {key} from GameConfig.luau"
+        cfg[key] = float(m.group(1))
+    return cfg
+
+
 def parse_areas_from_luau() -> list[dict]:
     src = (SRC / "ReplicatedStorage/Config/AreasConfig.luau").read_text(encoding="utf-8")
     pattern = re.compile(
@@ -193,10 +199,12 @@ def parse_areas_from_luau() -> list[dict]:
             "beacon": int(m.group(8)),
         })
     assert len(areas) == 19, f"Parsed {len(areas)} areas instead of 19"
+    gcfg = parse_game_config()
     weights = [math.sqrt(a["segments"]) + 1.5 for a in areas]
     wsum = sum(weights)
-    cur_z, cur_y = -75.0, 1448.0
-    total_dz, total_dy = 3125.0, 1398.0
+    cur_z, cur_y = gcfg["SlopeStartZ"], gcfg["SlopeStartY"]
+    total_dz = gcfg["SlopeStartZ"] - gcfg["SlopeEndZ"]
+    total_dy = gcfg["SlopeStartY"] - gcfg["SlopeEndY"]
     for a, w in zip(areas, weights):
         frac = w / wsum
         a["sz"], a["sy"] = cur_z, cur_y
@@ -207,6 +215,8 @@ def parse_areas_from_luau() -> list[dict]:
 
 
 def build():
+    global _ref_counter
+    _ref_counter = 0
     root = ET.Element("roblox", {"version": "4"})
 
     # Workspace
@@ -313,7 +323,7 @@ def build():
         zm.append(make_part("RailEast", (4, 6, length + 2), (93, cy + 3, cz), a["color"], material=rail_mat, pitch_rad=pitch))
 
         # Zone entry arch & vertical light beacons for Mythic/Divine+ visibility from summit
-        arch = make_part("ZoneBanner", (180, 4, 4), (0, a["sy"] + 34, a["sz"]), a["color"], material=288, can_collide=False)
+        arch = make_part("ZoneBanner", (180, 4, 4), (0, a["sy"] + 20, a["sz"]), a["color"], material=288, can_collide=False)
         arch.append(make_billboard(f"{a['emoji']} {a['name']}", a["color"], 14.0, 280, 80))
         zm.append(arch)
         if a["beacon"] > 0:

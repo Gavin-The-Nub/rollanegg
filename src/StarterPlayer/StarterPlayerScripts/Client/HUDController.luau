@@ -20,15 +20,15 @@ end
 function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn: () -> ())
 	local topBar = Instance.new("Frame")
 	topBar.Name = "TopHUD"
-	topBar.Size = UDim2.fromOffset(560, 74)
-	topBar.Position = UDim2.new(0.5, -280, 0, 12)
+	topBar.Size = UDim2.fromOffset(640, 74)
+	topBar.Position = UDim2.new(0.5, -320, 0, 12)
 	topBar.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
 	topBar.BackgroundTransparency = 0.15
 	topBar.Parent = rootGui
 	makeCorner(topBar, 14)
 
 	local moneyLbl = Instance.new("TextLabel")
-	moneyLbl.Size = UDim2.fromScale(0.34, 0.55)
+	moneyLbl.Size = UDim2.fromScale(0.22, 0.55)
 	moneyLbl.Position = UDim2.fromScale(0.02, 0.06)
 	moneyLbl.BackgroundTransparency = 1
 	moneyLbl.Font = Enum.Font.GothamBlack
@@ -37,9 +37,19 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 	moneyLbl.Text = "$0"
 	moneyLbl.Parent = topBar
 
+	local plotCashLbl = Instance.new("TextLabel")
+	plotCashLbl.Size = UDim2.fromScale(0.22, 0.55)
+	plotCashLbl.Position = UDim2.fromScale(0.25, 0.06)
+	plotCashLbl.BackgroundTransparency = 1
+	plotCashLbl.Font = Enum.Font.GothamBold
+	plotCashLbl.TextColor3 = Color3.fromRGB(165, 255, 195)
+	plotCashLbl.TextScaled = true
+	plotCashLbl.Text = "Plot: $0"
+	plotCashLbl.Parent = topBar
+
 	local powerLbl = Instance.new("TextLabel")
-	powerLbl.Size = UDim2.fromScale(0.32, 0.55)
-	powerLbl.Position = UDim2.fromScale(0.36, 0.06)
+	powerLbl.Size = UDim2.fromScale(0.24, 0.55)
+	powerLbl.Position = UDim2.fromScale(0.48, 0.06)
 	powerLbl.BackgroundTransparency = 1
 	powerLbl.Font = Enum.Font.GothamBold
 	powerLbl.TextColor3 = Color3.fromRGB(255, 210, 85)
@@ -48,8 +58,8 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 	powerLbl.Parent = topBar
 
 	local zoneLbl = Instance.new("TextLabel")
-	zoneLbl.Size = UDim2.fromScale(0.30, 0.55)
-	zoneLbl.Position = UDim2.fromScale(0.68, 0.06)
+	zoneLbl.Size = UDim2.fromScale(0.25, 0.55)
+	zoneLbl.Position = UDim2.fromScale(0.73, 0.06)
 	zoneLbl.BackgroundTransparency = 1
 	zoneLbl.Font = Enum.Font.GothamBold
 	zoneLbl.TextColor3 = Color3.fromRGB(140, 215, 255)
@@ -116,8 +126,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 		for step = 1, #order do
 			local candidate = order[((idx - 1 + step) % #order) + 1]
 			if (inv[candidate.Id] or 0) > 0 then
-				ClientState.SelectedEggId = candidate.Id
-				ClientState.Update(ClientState.Data)
+				ClientState.SelectEgg(candidate.Id)
 				return
 			end
 		end
@@ -136,8 +145,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 	makeCorner(toast, 10)
 
 	local toastToken = 0
-	local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
-	notifyRemote.OnClientEvent:Connect(function(msg: string, col: Color3?)
+	local function showToast(msg: string, col: Color3?)
 		toastToken += 1
 		local myToken = toastToken
 		toast.Text = msg
@@ -148,10 +156,15 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 				toast.Visible = false
 			end
 		end)
-	end)
+	end
+
+	local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
+	notifyRemote.OnClientEvent:Connect(showToast)
+	ClientState.OnNotify(showToast)
 
 	local function refresh(data: any)
 		moneyLbl.Text = "$" .. NumberFormat.Format(data.Money or 0)
+		plotCashLbl.Text = "Plot: $" .. NumberFormat.Format(data.PendingPlotCash or 0)
 		local lvl = data.Level or 1
 		local power = LevelConfig.ThrowPowerForLevel(lvl)
 		powerLbl.Text = ("Lv.%d (%s)"):format(lvl, NumberFormat.Format(power))
