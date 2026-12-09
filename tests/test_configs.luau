@@ -1,0 +1,119 @@
+--!strict
+local Runner = require("./luau_test_runner")
+Runner.installShims()
+
+local function loadConfigTree()
+	local configCache: { [string]: any } = {}
+	local order = {
+		"GameConfig",
+		"RarityConfig",
+		"AreasConfig",
+		"EggsConfig",
+		"PetsConfig",
+		"MutationsConfig",
+		"LevelConfig",
+		"StandsConfig",
+		"FenceConfig",
+	}
+	local fakeParent: { [string]: any } = {}
+	for _, name in ipairs(order) do
+		fakeParent[name] = { Name = name, _path = "src/ReplicatedStorage/Config/" .. name .. ".luau" }
+	end
+	function fakeParent:WaitForChild(childName: string)
+		return fakeParent[childName]
+	end
+	local function customRequire(target: any)
+		if typeof(target) == "table" and target._path then
+			if configCache[target.Name] == nil then
+				local scriptStub = { Name = target.Name, Parent = fakeParent }
+				configCache[target.Name] = Runner.loadLuau(target._path, {
+					script = scriptStub,
+					require = customRequire,
+				})
+			end
+			return configCache[target.Name]
+		end
+		error("Unexpected require target: " .. tostring(target))
+	end
+	for _, name in ipairs(order) do
+		customRequire(fakeParent[name])
+	end
+	return configCache
+end
+
+local cfg = loadConfigTree()
+
+-- 0. GameConfig geometry & core defaults
+Runner.assertEq(cfg.GameConfig.SummitY, 1450, "SummitY must be 1450")
+Runner.assertEq(cfg.GameConfig.LaunchZ, -65, "LaunchZ must be -65")
+Runner.assertEq(cfg.GameConfig.SlopeStartZ, -75, "SlopeStartZ must be -75")
+Runner.assertEq(cfg.GameConfig.SlopeStartY, 1448, "SlopeStartY must be 1448")
+Runner.assertEq(cfg.GameConfig.SlopeEndZ, -3200, "SlopeEndZ must be -3200")
+Runner.assertEq(cfg.GameConfig.SlopeEndY, 50, "SlopeEndY must be 50")
+Runner.assertEq(cfg.GameConfig.TrackHalfWidth, 95, "TrackHalfWidth must be 95")
+
+-- 1. AreasConfig has all 19 areas with continuous distances & visual slope
+Runner.assertEq(cfg.AreasConfig.Count(), 19, "Expected 19 zones")
+local prevDist = cfg.AreasConfig.StartGap
+local prevZ = cfg.AreasConfig.List[1].VisualStartZ
+local prevY = cfg.AreasConfig.List[1].VisualStartY
+Runner.assertNear(prevZ, cfg.GameConfig.SlopeStartZ, 1e-4, "First zone starts at SlopeStartZ")
+Runner.assertNear(prevY, cfg.GameConfig.SlopeStartY, 1e-4, "First zone starts at SlopeStartY")
+for i, area in ipairs(cfg.AreasConfig.List) do
+	Runner.assertNear(area.StartDistance, prevDist, 1e-4, "Distance continuity at " .. area.Key)
+	prevDist += area.Length
+	Runner.assertTrue(area.VisualEndZ < area.VisualStartZ, "Visual slope must go down -Z at " .. area.Key)
+	Runner.assertTrue(area.VisualEndY < area.VisualStartY, "Visual slope must drop in Y at " .. area.Key)
+	if i > 1 then
+		Runner.assertNear(area.VisualStartZ, prevZ, 1e-4, "Visual Z continuity at " .. area.Key)
+		Runner.assertNear(area.VisualStartY, prevY, 1e-4, "Visual Y continuity at " .. area.Key)
+	end
+	prevZ = area.VisualEndZ
+	prevY = area.VisualEndY
+
+	Runner.assertEq(cfg.AreasConfig.Get(i).Key, area.Key, "AreasConfig.Get matches index")
+	Runner.assertEq(cfg.AreasConfig.IndexByKey[area.Key], i, "IndexByKey matches index")
+	Runner.assertEq(cfg.AreasConfig.ByKey[area.Key].Key, area.Key, "ByKey matches key")
+
+	-- Every rarity in RarityPattern must have at least one pet in PetsConfig for this area
+	for _, rar in ipairs(area.RarityPattern) do
+		local matches = cfg.PetsConfig.GetForZoneAndRarity(area.Key, rar)
+		Runner.assertTrue(#matches >= 1, ("Missing pet for %s/%s"):format(area.Key, rar))
+		Runner.assertEq(cfg.RarityConfig.Get(rar).Name, rar, "Rarity exists in RarityConfig: " .. rar)
+	end
+end
+Runner.assertNear(prevZ, cfg.GameConfig.SlopeEndZ, 1e-4, "Last zone ends at SlopeEndZ")
+Runner.assertNear(prevY, cfg.GameConfig.SlopeEndY, 1e-4, "Last zone ends at SlopeEndY")
+Runner.assertNear(cfg.AreasConfig.TotalDistance, prevDist, 1e-4, "TotalDistance matches cumulative zone lengths")
+Runner.assertEq(cfg.AreasConfig.ProgressForDistance(0), 0, "Progress at 0 is 0")
+Runner.assertTrue(cfg.AreasConfig.ProgressForDistance(cfg.AreasConfig.TotalDistance) > 18, "Progress at end covers all 19 areas")
+
+-- 2. RarityConfig & MutationsConfig lookups
+Runner.assertEq(#cfg.RarityConfig.List, 13, "Expected 13 rarities")
+Runner.assertEq(cfg.RarityConfig.IndexOf("Common"), 1, "Common index is 1")
+Runner.assertEq(cfg.RarityConfig.IndexOf("Sovereign"), 13, "Sovereign index is 13")
+Runner.assertEq(cfg.RarityConfig.Get("NonExistent").Name, "Common", "Rarity fallback returns Common")
+
+Runner.assertEq(#cfg.MutationsConfig.List, 5, "Expected 5 mutations")
+Runner.assertEq(cfg.MutationsConfig.Get("Void").Multiplier, 10.0, "Void multiplier is 10x")
+Runner.assertEq(cfg.MutationsConfig.Get("Unknown").Name, "None", "Mutation fallback returns None")
+
+-- 3. LevelConfig monotonically increases throw power and XP
+Runner.assertTrue(cfg.LevelConfig.ThrowPowerForLevel(10) > cfg.LevelConfig.ThrowPowerForLevel(1), "Power increases")
+Runner.assertTrue(cfg.LevelConfig.XpForLevel(10) > cfg.LevelConfig.XpForLevel(1), "XP increases")
+Runner.assertTrue(cfg.LevelConfig.MaxLevel > 100, "MaxLevel covers full mountain")
+Runner.assertEq(cfg.LevelConfig.LevelForDistance(cfg.LevelConfig.ThrowPowerForLevel(1)), 1, "LevelForDistance(L1) == 1")
+Runner.assertEq(cfg.LevelConfig.LevelForDistance(cfg.LevelConfig.ThrowPowerForLevel(25)), 25, "LevelForDistance(L25) == 25")
+
+-- 4. Eggs, Stands, Fence, Pets configs valid
+Runner.assertTrue(#cfg.EggsConfig.List >= 6, "At least 6 eggs")
+Runner.assertEq(cfg.EggsConfig.Get("BasicEgg").Price, 25, "BasicEgg price is 25")
+Runner.assertTrue(cfg.StandsConfig.Count() >= 10, "At least 10 stands")
+Runner.assertEq(cfg.StandsConfig.Get(1).Name, "Wooden Bar", "First stand is Wooden Bar")
+Runner.assertEq(cfg.FenceConfig.SlotsFor(0), cfg.GameConfig.BasePetSlots, "Base slots match GameConfig")
+Runner.assertTrue(cfg.FenceConfig.SlotsFor(1) > cfg.GameConfig.BasePetSlots, "Upgrade 1 increases slots")
+Runner.assertEq(cfg.FenceConfig.MaxLevel(), #cfg.FenceConfig.Upgrades, "MaxLevel matches Upgrades length")
+Runner.assertEq(cfg.FenceConfig.Get(1).Slots, 10, "Fence level 1 has 10 slots")
+Runner.assertTrue(cfg.PetsConfig.Get("Forest_Snail") ~= nil, "Forest_Snail exists")
+
+print("ALL CONFIG TESTS PASSED")
