@@ -26,7 +26,14 @@ local remotesFolder: { [string]: any } = {
 }
 function remotesFolder:WaitForChild(name: string)
 	if not remotesFolder[name] then
-		remotesFolder[name] = { Name = name, OnServerInvoke = nil }
+		local remote: { [string]: any } = { Name = name, OnServerInvoke = nil }
+		remote.OnServerEvent = {
+			Connect = function(_, fn: (...any) -> ())
+				remote._serverEventFn = fn
+				return { Disconnect = function() end }
+			end,
+		}
+		remotesFolder[name] = remote
 	end
 	return remotesFolder[name]
 end

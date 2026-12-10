@@ -309,7 +309,7 @@ Runner.assertEq(FailingDsPlayerDataService.GetData(p303), nil, "UnloadPlayer sti
 -- UpgradeStand tests
 local attrState: { [string]: any } = {}
 local trainPlr: any = {
-	UserId = 101,
+	UserId = 404,
 	Name = "Tester",
 	SetAttribute = function(_, k: string, v: any)
 		attrState[k] = v
