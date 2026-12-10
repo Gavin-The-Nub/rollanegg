@@ -16,10 +16,12 @@ local ClientState = {
 	},
 	SelectedEggId = "BasicEgg",
 	HudVisible = true,
+	HotbarVisible = true,
 	DiscoveredPets = {} :: { [string]: boolean },
 	Listeners = {} :: { (any) -> () },
 	NotifyListeners = {} :: { (string, Color3?) -> () },
 	HudListeners = {} :: { (boolean) -> () },
+	HotbarListeners = {} :: { (boolean) -> () },
 }
 
 local function emitChanged()
@@ -66,6 +68,17 @@ end
 function ClientState.SetHudVisible(visible: boolean)
 	ClientState.HudVisible = visible
 	for _, fn in ipairs(ClientState.HudListeners) do
+		task.spawn(fn, visible)
+	end
+end
+
+function ClientState.OnHotbarVisibilityChanged(fn: (boolean) -> ())
+	table.insert(ClientState.HotbarListeners, fn)
+end
+
+function ClientState.SetHotbarVisible(visible: boolean)
+	ClientState.HotbarVisible = visible
+	for _, fn in ipairs(ClientState.HotbarListeners) do
 		task.spawn(fn, visible)
 	end
 end

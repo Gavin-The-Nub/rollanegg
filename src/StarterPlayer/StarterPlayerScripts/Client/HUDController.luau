@@ -548,6 +548,10 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	hotbar.BackgroundTransparency = 1
 	hotbar.Parent = hudRoot
 
+	ClientState.OnHotbarVisibilityChanged(function(visible: boolean)
+		hotbar.Visible = visible
+	end)
+
 	local hbLayout = Instance.new("UIListLayout")
 	hbLayout.FillDirection = Enum.FillDirection.Horizontal
 	hbLayout.Padding = UDim.new(0, 8)

@@ -299,11 +299,6 @@ function PlotController.Init(rootGui: ScreenGui): () -> ()
 		if not trainingArea then
 			return
 		end
-		local trainSpot = trainingArea:FindFirstChild("TrainingSpot")
-		local trainPrompt = if trainSpot then trainSpot:FindFirstChild("TrainPrompt") else trainingArea:FindFirstChild("TrainPrompt", true)
-		if trainPrompt and trainPrompt:IsA("ProximityPrompt") then
-			trainPrompt.Enabled = isOwner and (trainPrompt:GetAttribute("SessionActive") ~= true)
-		end
 
 		local upgradeBtn = trainingArea:FindFirstChild("UpgradeButton")
 		if not upgradeBtn then

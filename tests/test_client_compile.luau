@@ -131,6 +131,18 @@ Runner.assertEq(#hudStates, 2, "OnHudVisibilityChanged fired twice")
 Runner.assertEq(hudStates[1], false, "SetHudVisible(false) recorded")
 Runner.assertEq(hudStates[2], true, "SetHudVisible(true) recorded")
 
+local hotbarStates: { boolean } = {}
+ClientState.OnHotbarVisibilityChanged(function(vis: boolean)
+	table.insert(hotbarStates, vis)
+end)
+ClientState.SetHotbarVisible(false)
+ClientState.SetHotbarVisible(true)
+task.wait()
+Runner.assertEq(#hotbarStates, 2, "OnHotbarVisibilityChanged fired twice")
+Runner.assertEq(hotbarStates[1], false, "SetHotbarVisible(false) recorded")
+Runner.assertEq(hotbarStates[2], true, "SetHotbarVisible(true) recorded")
+Runner.assertEq(ClientState.HotbarVisible, true, "HotbarVisible restored to true")
+
 ClientState.Update({
 	Money = 700,
 	Level = 3,
@@ -153,6 +165,7 @@ Runner.assertTrue(string.find(shopSrc, "Plot Slots", 1, true) == nil, "ShopContr
 local plotSrc = fs.readFile(CLIENT_DIR .. "/PlotController.luau")
 Runner.assertTrue(string.find(plotSrc, "Plot_UpgradeStand", 1, true) ~= nil, "PlotController must reference Plot_UpgradeStand")
 Runner.assertTrue(string.find(plotSrc, "LocalTransparencyModifier", 1, true) ~= nil, "PlotController must reference LocalTransparencyModifier")
+Runner.assertTrue(string.find(plotSrc, "TrainPrompt", 1, true) == nil, "PlotController must not reference TrainPrompt")
 
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
