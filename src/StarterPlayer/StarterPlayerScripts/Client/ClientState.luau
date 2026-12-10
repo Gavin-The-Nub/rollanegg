@@ -18,7 +18,9 @@ local ClientState = {
 	HudVisible = true,
 	HotbarVisible = true,
 	DiscoveredPets = {} :: { [string]: boolean },
+	RewardState = nil :: any,
 	Listeners = {} :: { (any) -> () },
+	RewardListeners = {} :: { (any) -> () },
 	NotifyListeners = {} :: { (string, Color3?) -> () },
 	HudListeners = {} :: { (boolean) -> () },
 	HotbarListeners = {} :: { (boolean) -> () },
@@ -32,12 +34,30 @@ end
 
 function ClientState.Update(newData: any)
 	ClientState.Data = newData
+	if typeof(newData.DiscoveredPets) == "table" then
+		for petId, unlocked in pairs(newData.DiscoveredPets) do
+			if unlocked and typeof(petId) == "string" then
+				ClientState.DiscoveredPets[petId] = true
+			end
+		end
+	end
 	for _, pet in pairs(newData.PetInventory or {}) do
 		if typeof(pet) == "table" and typeof(pet.petId) == "string" then
 			ClientState.DiscoveredPets[pet.petId] = true
 		end
 	end
 	emitChanged()
+end
+
+function ClientState.UpdateRewards(state: any)
+	ClientState.RewardState = state
+	for _, fn in ipairs(ClientState.RewardListeners) do
+		task.spawn(fn, state)
+	end
+end
+
+function ClientState.OnRewardsChanged(fn: (any) -> ())
+	table.insert(ClientState.RewardListeners, fn)
 end
 
 function ClientState.SelectEgg(eggId: string)

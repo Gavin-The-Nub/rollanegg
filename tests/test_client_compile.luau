@@ -16,6 +16,7 @@ local CLIENT_FILES = {
 	"PlotController.luau",
 	"ShopController.luau",
 	"SellController.luau",
+	"RewardsController.luau",
 	"ClientMain.client.luau",
 }
 
@@ -149,8 +150,27 @@ ClientState.Update({
 	PetInventory = {
 		u1 = { uid = "u1", petId = "Forest_Snail" },
 	},
+	DiscoveredPets = {
+		Summit_Chick = true,
+	},
 })
 Runner.assertTrue(ClientState.DiscoveredPets["Forest_Snail"] == true, "DiscoveredPets tracks seen petId")
+Runner.assertTrue(ClientState.DiscoveredPets["Summit_Chick"] == true, "DiscoveredPets merges newData.DiscoveredPets")
+
+-- 5b. Test ClientState.UpdateRewards / OnRewardsChanged
+local receivedRewards: { any } = {}
+ClientState.OnRewardsChanged(function(state: any)
+	table.insert(receivedRewards, state)
+end)
+ClientState.UpdateRewards({
+	serverNow = 1000,
+	claimableCount = 2,
+	dailyReady = true,
+})
+task.wait()
+Runner.assertEq(#receivedRewards, 1, "OnRewardsChanged listener fired on UpdateRewards")
+Runner.assertEq(ClientState.RewardState.claimableCount, 2, "ClientState.RewardState updated")
+Runner.assertEq(receivedRewards[1].dailyReady, true, "OnRewardsChanged listener received reward state")
 
 -- 6. Static checks for on-plot training, owner-only plot visibility, and streamlined trail-only shop
 local trainingSrc = fs.readFile(CLIENT_DIR .. "/TrainingController.luau")

@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -12,6 +13,7 @@ local IconImages = require(Config:WaitForChild("IconImages"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
@@ -709,7 +711,9 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 				perSec += pet.finalIncome or 0
 			end
 		end
-		popPlotLbl.Text = "Plot Income: $" .. NumberFormat.Format(perSec) .. "/s"
+		local cashMult = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, os.time())
+		local effectivePerSec = math.floor(perSec * cashMult + 0.5)
+		popPlotLbl.Text = "Plot Income: $" .. NumberFormat.Format(effectivePerSec) .. "/s"
 
 		-- Shop badge when player can afford an unowned Trail
 		local ownedTrails = data.OwnedTrails or {}
