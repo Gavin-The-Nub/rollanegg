@@ -193,6 +193,7 @@ def make_part(
     cls: str = "Part",
     shape: int | None = None,
     reflectance: float = 0.0,
+    top_surface: int = 0,
 ) -> ET.Element:
     part, props = make_item(cls, name)
     add_bool(props, "Anchored", True)
@@ -206,7 +207,7 @@ def make_part(
         add_float(props, "Reflectance", reflectance)
     if shape is not None:
         add_token(props, "shape", shape)
-    add_token(props, "TopSurface", 0)
+    add_token(props, "TopSurface", top_surface)
     add_token(props, "BottomSurface", 0)
     return part
 
@@ -234,6 +235,14 @@ def make_spawn_location(
     return spawn
 
 
+def add_font_face(props: ET.Element, family_url: str, weight: int = 400, style: str = "Normal"):
+    el = ET.SubElement(props, "Font", {"name": "FontFace"})
+    fam = ET.SubElement(el, "Family")
+    ET.SubElement(fam, "url").text = family_url
+    ET.SubElement(el, "Weight").text = str(weight)
+    ET.SubElement(el, "Style").text = style
+
+
 def make_billboard(
     text: str,
     color: tuple[int, int, int],
@@ -255,6 +264,35 @@ def make_billboard(
     add_color3(lprops, "TextColor3", *color)
     add_float(lprops, "TextStrokeTransparency", 0.2)
     add_token(lprops, "Font", 18)
+    bb.append(lbl)
+    return bb
+
+
+def make_stall_billboard(
+    text: str,
+    color: tuple[int, int, int],
+    offset_y: float = 3.5,
+) -> ET.Element:
+    bb, props = make_item("BillboardGui", "Label")
+    add_bool(props, "Active", True)
+    add_bool(props, "ClipsDescendants", True)
+    add_udim2(props, "Size", 12, 0, 5, 0)
+    add_vec3(props, "StudsOffset", 0, offset_y, 0)
+    add_float(props, "MaxDistance", 4500.0)
+    add_bool(props, "AlwaysOnTop", False)
+    add_token(props, "ZIndexBehavior", 1)
+    lbl, lprops = make_item("TextLabel", "Text")
+    add_vec2(lprops, "AnchorPoint", 0.5, 0.5)
+    add_udim2(lprops, "Position", 0.5, 0, 0.5, 0)
+    add_udim2(lprops, "Size", 1, 0, 0.7, 0)
+    add_float(lprops, "BackgroundTransparency", 1.0)
+    add_int(lprops, "BorderSizePixel", 0)
+    add_bool(lprops, "TextScaled", True)
+    add_bool(lprops, "TextWrapped", True)
+    add_str(lprops, "Text", text)
+    add_color3(lprops, "TextColor3", *color)
+    add_font_face(lprops, "rbxasset://fonts/families/LuckiestGuy.json", 400, "Normal")
+    lbl.append(make_ui_stroke(5.0, (0, 0, 0)))
     bb.append(lbl)
     return bb
 
@@ -476,6 +514,25 @@ def get_bounds(node: ET.Element) -> tuple[float, float, float, float, float, flo
     return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
 
 
+def get_world_bounds(node: ET.Element) -> tuple[float, float, float, float, float, float] | None:
+    xs, ys, zs = [], [], []
+    for it in node.iter("Item"):
+        if it.attrib.get("class") in ("Part", "WedgePart", "MeshPart", "UnionOperation"):
+            cf = read_cf(it)
+            sz = read_vec3(it, "size")
+            if cf and sz:
+                hx, hy, hz = sz[0] * 0.5, sz[1] * 0.5, sz[2] * 0.5
+                for sx in (-hx, hx):
+                    for sy in (-hy, hy):
+                        for szz in (-hz, hz):
+                            xs.append(cf[0] + cf[3] * sx + cf[4] * sy + cf[5] * szz)
+                            ys.append(cf[1] + cf[6] * sx + cf[7] * sy + cf[8] * szz)
+                            zs.append(cf[2] + cf[9] * sx + cf[10] * sy + cf[11] * szz)
+    if not xs:
+        return None
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+
+
 def transform_subtree(
     node: ET.Element,
     src_origin: tuple[float, float, float],
@@ -685,7 +742,7 @@ def build_late_zone_props(area: dict) -> ET.Element:
         pz = sz - t * (sz - ez)
         py = sy - t * (sy - ey)
         for side in (-1, 1):
-            px = side * (64 + (i % 2) * 14)
+            px = side * (46 + (i % 2) * 12)
             prop_m, _ = make_item("Model", f"{key}_Prop_{i}_{'L' if side < 0 else 'R'}")
             if key == "HarvestFields":
                 prop_m.append(make_part("Post", (2.4, 14, 2.4), (px, py + 5.5, pz), (95, 62, 35), material=512, can_collide=False))
@@ -761,10 +818,10 @@ def extract_biome_props(ref: ReferencePlace, area: dict, used_md5: set[str]) -> 
                 alt_side *= -1
             else:
                 side = -1 if cx < 0 else 1
-            dst_x = side * (56.0 + (abs(cx) / 54.0) * 34.0)
+            dst_x = side * (38.0 + (abs(cx) / 54.0) * 26.0)
         else:
             side = -1 if cx < 0 else 1
-            dst_x = side * min(94.0, max(56.0, abs(cx)))
+            dst_x = side * min(68.0, max(38.0, abs(cx) * 0.72))
 
         cloned_prop = ref.clone(prop, used_md5)
         transform_subtree(
@@ -879,17 +936,18 @@ def build():
 
     # Summit Plaza (Y = 1450, Z = -75..85)
     summit, _ = make_item("Model", "SummitPlaza")
-    summit_deck = make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (58, 217, 0), material=256)
+    summit_deck = make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (58, 217, 0), material=256, top_surface=5)
     ref_lobby = find_child(ref.ws, "Lobby")
     ref_grass = find_child(ref_lobby, "Grass") if ref_lobby is not None else None
+    ref_checker_tex = None
     if ref_grass is not None:
         for ch in ref_grass:
             if ch.tag == "Item" and ch.attrib.get("class") == "Texture":
+                if ref_checker_tex is None:
+                    ref_checker_tex = ch
                 summit_deck.append(ref.clone(ch, used_md5))
     summit.append(summit_deck)
     summit.append(make_part("MountainCore", (260, 1438, 260), (0, 719, 55), (85, 85, 95), material=800))
-    summit.append(make_part("CurbWest", (79, 1.5, 2), (-55.5, 1450.75, -74), (160, 165, 175)))
-    summit.append(make_part("CurbEast", (79, 1.5, 2), (55.5, 1450.75, -74), (160, 165, 175)))
 
     if forest_wall_tpl is not None:
         summit_walls, _ = make_item("Folder", "SummitWalls")
@@ -917,13 +975,13 @@ def build():
                     yaw_rad=math.pi * 0.5,
                 )
             )
-        # Front wing walls framing the mountain vista opening (X = -120..-95 and +95..+120, Z = -75..-59)
+        # Front wing walls framing the 140-stud mountain canyon opening (X = -120..-70 and +70..+120, Z = -75..-59)
         for side in (-1, 1):
             summit_walls.append(
                 make_wall_block(
                     ref, used_md5, forest_wall_tpl,
                     f"Wall_Front_{'W' if side < 0 else 'E'}",
-                    (side * 107.5, 1459.5, -67.0), (16.0, 27.0, 25.0),
+                    (side * 95.0, 1459.5, -67.0), (16.0, 27.0, 50.0),
                     yaw_rad=-math.pi * 0.5,
                 )
             )
@@ -933,48 +991,98 @@ def build():
     spawn = make_spawn_location("SummitSpawn", (12, 1, 12), (0, 1450.5, -25), (120, 220, 255), transparency=1.0, can_collide=False)
     ws.append(spawn)
 
-    # Launch Ramp dead-center at rim facing -Z
+    # Walk-on Roll Strip spanning the 140-stud canyon rim at Z = -75..-65 (matching StarterArea)
     ramp, _ = make_item("Model", "LaunchRamp")
-    pad = make_part("LaunchPad", (26, 2, 24), (0, 1450.5, -65), (255, 165, 45), material=256)
-    pad.append(make_prompt("RollPrompt", "Roll Egg", "Launch Ramp", 16.0))
-    ramp.append(pad)
-    ramp.append(make_part("RampRailWest", (2.2, 4.5, 24), (-14, 1452.25, -65), (255, 195, 65), material=256))
-    ramp.append(make_part("RampRailEast", (2.2, 4.5, 24), (14, 1452.25, -65), (255, 195, 65), material=256))
-    ramp.append(make_part("PylonWest", (4, 12, 4), (-14, 1456, -74), (255, 140, 40), material=256))
-    ramp.append(make_part("PylonEast", (4, 12, 4), (14, 1456, -74), (255, 140, 40), material=256))
+    strip = make_part("RollStrip", (140, 1.0, 10), (0, 1449.6, -70), (255, 110, 0), material=256, top_surface=5)
+    if ref_checker_tex is not None:
+        strip_tex = ref.clone(ref_checker_tex, used_md5)
+        set_prop(strip_tex, "token", "Face", "1")
+        set_prop(strip_tex, "float", "Transparency", "0.52")
+        c3_el = get_prop(strip_tex, "Color3")
+        if c3_el is not None:
+            c3_el.find("R").text = "1.0"  # type: ignore[union-attr]
+            c3_el.find("G").text = "0.91765"  # type: ignore[union-attr]
+            c3_el.find("B").text = "0.0"  # type: ignore[union-attr]
+        strip.append(strip_tex)
+    ramp.append(strip)
+    cross_line = make_part("CrossLine", (140, 0.25, 0.5), (0, 1450.2, -74.75), (255, 255, 255), material=288, transparency=1.0, can_collide=False)
+    for dx in range(-68, 69, 4):
+        cross_line.append(make_part("Dash", (2.0, 0.16, 0.45), (float(dx), 1450.15, -74.75), (255, 255, 255), material=288, can_collide=False))
+    ramp.append(cross_line)
+    ramp.append(make_part("RimBarrier", (140, 30, 2), (0, 1465, -75), (255, 255, 255), transparency=1.0, can_collide=True))
     ws.append(ramp)
 
-    # Shop on west summit flank (upgraded with FoodShop pavilion)
+    # Trail Shop stall on west summit flank (compact scale matching reference stall + chunky TRAILS text)
     shop, _ = make_item("Model", "Shop")
-    shop_base = make_part("ShopCounter", (16, 0.8, 10), (-78, 1450.4, -40), (50, 155, 95), transparency=0.75)
-    shop_base.append(make_prompt("ShopPrompt", "Open Shop", "Trails & Gear Shop", 18.0))
-    shop_base.append(make_billboard("TRAILS & GEAR SHOP", (120, 255, 145), 14.0))
-    shop.append(shop_base)
-
     pt_folder = find_child(ref.rep, "PlotTemplates")
     if pt_folder is not None:
         food_shop_src = find_child(pt_folder, "FoodShop")
         if food_shop_src is not None:
             food_shop = ref.clone(food_shop_src, used_md5)
-            # Remove invisible ZonePad & ActivationCircle from template so our prompt drives interaction
-            for rm_name in ("ZonePad", "ActivationCircle"):
-                rm = find_child(food_shop, rm_name)
-                if rm is not None:
-                    food_shop.remove(rm)
-            fb = get_bounds(food_shop)
-            if fb is not None:
-                fcx = 0.5 * (fb[0] + fb[1])
-                fcz = 0.5 * (fb[4] + fb[5])
+            wood_el = find_child(food_shop, "Wood")
+            wb = get_world_bounds(wood_el) if wood_el is not None else get_world_bounds(food_shop)
+            if wb is not None:
+                fcx = 0.5 * (wb[0] + wb[1])
+                fcz = 0.5 * (wb[4] + wb[5])
                 transform_subtree(
                     food_shop,
-                    src_origin=(fcx, fb[2], fcz),
-                    dst_origin=(-78.0, 1450.0, -40.0),
-                    yaw_rad=-math.pi * 0.5,
-                    scale_xyz=(1.45, 1.35, 1.45),
+                    src_origin=(fcx, wb[2], fcz),
+                    dst_origin=(-101.0, 1450.0, -46.0),
+                    yaw_rad=math.pi * 0.5,
+                    scale_xyz=(1.0, 1.0, 1.0),
                     force_anchored=True,
                 )
+            for zone_name in ("ZonePad", "ActivationCircle"):
+                z_node = find_child(food_shop, zone_name)
+                if z_node is not None:
+                    for part in z_node.iter("Item"):
+                        if part.attrib.get("class") in ("Part", "UnionOperation", "MeshPart", "WedgePart"):
+                            set_prop(part, "bool", "CanCollide", "false")
+                            set_prop(part, "bool", "Anchored", "true")
+                    if zone_name == "ZonePad":
+                        set_prop(z_node, "float", "Transparency", "1")
+                        z_node.append(make_prompt("ShopPrompt", "Open Shop", "Trails Shop", 12.0))
             shop.append(food_shop)
+    shop_sign = make_part("SignAnchor", (1.0, 1.0, 1.0), (-101.0, 1461.0, -46.0), (255, 255, 255), transparency=1.0, can_collide=False)
+    shop_sign.append(make_stall_billboard("TRAILS", (90, 200, 255), 3.5))
+    shop.append(shop_sign)
     ws.append(shop)
+
+    # Sell stall right next to the Trail stall on the west summit flank (inside SummitPlaza so live Rojo sync updates it automatically)
+    sell_place_src = find_child(ref.ws, "SellPlace")
+    if sell_place_src is not None:
+        sell_place = ref.clone(sell_place_src, used_md5)
+        for ch in list(sell_place):
+            if ch.tag == "Item" and ch.attrib.get("class") in ("BillboardGui", "ProximityPrompt", "Script", "LocalScript", "ModuleScript"):
+                sell_place.remove(ch)
+        wood_el = find_child(sell_place, "Wood")
+        sb = get_world_bounds(wood_el) if wood_el is not None else get_world_bounds(sell_place)
+        if sb is not None:
+            scx = 0.5 * (sb[0] + sb[1])
+            scz = 0.5 * (sb[4] + sb[5])
+            # NPC feet sit 0.1 stud below Wood bottom in reference SellPlace (2.5 vs 2.6)
+            transform_subtree(
+                sell_place,
+                src_origin=(scx, sb[2] - 0.1, scz),
+                dst_origin=(-85.0, 1450.0, -46.0),
+                yaw_rad=0.0,
+                scale_xyz=(1.0, 1.0, 1.0),
+                force_anchored=True,
+            )
+        for zone_name in ("ZonePad", "ActivationCircle"):
+            z_node = find_child(sell_place, zone_name)
+            if z_node is not None:
+                for part in z_node.iter("Item"):
+                    if part.attrib.get("class") in ("Part", "UnionOperation", "MeshPart", "WedgePart"):
+                        set_prop(part, "bool", "CanCollide", "false")
+                        set_prop(part, "bool", "Anchored", "true")
+                if zone_name == "ZonePad":
+                    set_prop(z_node, "float", "Transparency", "1")
+                    z_node.append(make_prompt("SellPrompt", "Sell Backpack", "Sell Stall", 12.0))
+        sell_sign = make_part("SignAnchor", (1.0, 1.0, 1.0), (-85.0, 1461.0, -46.0), (255, 255, 255), transparency=1.0, can_collide=False)
+        sell_sign.append(make_stall_billboard("SELL", (255, 97, 100), 3.5))
+        sell_place.append(sell_sign)
+        summit.append(sell_place)
 
     # 5 Summit Plots arranged along the rim facing -Z (clean grass interior with no square pads)
     plots, _ = make_item("Folder", "Plots")
@@ -1149,9 +1257,9 @@ def build():
         cz = 0.5 * (a["sz"] + a["ez"])
         cy = 0.5 * (a["sy"] + a["ey"])
 
-        zm.append(make_part("SlopeFloor", (190, 8, length + 2), (0, cy - 4, cz), a["color"], pitch_rad=pitch))
+        zm.append(make_part("SlopeFloor", (140, 8, length + 2), (0, cy - 4, cz), a["color"], pitch_rad=pitch))
 
-        # Two-tiered terraced walls matching reference WallSegments
+        # Two-tiered terraced walls matching reference WallSegments (inner edge X = +/-70)
         zone_wall_tpl = find_biome_wall_template(ref, a["key"])
         late_cols = LATE_ZONE_WALL_COLORS.get(a["key"])
         if zone_wall_tpl is not None:
@@ -1170,18 +1278,18 @@ def build():
                 lz = 0.5 * span - (s_idx + 0.5) * seg_len
                 seg_folder, _ = make_item("Folder", f"Segment_{s_idx + 1}")
                 for side, yaw in ((-1, 0.0), (1, math.pi)):
-                    # Tier 1: lower inner terrace (X = +/-95..125, top +30 above SlopeFloor)
+                    # Tier 1: lower inner terrace (X = +/-70..100, top +30 above SlopeFloor)
                     wy1 = 8.0
-                    pos1 = (side * 110.0, cy + wy1 * cp - lz * sp, cz + wy1 * sp + lz * cp)
+                    pos1 = (side * 85.0, cy + wy1 * cp - lz * sp, cz + wy1 * sp + lz * cp)
                     seg_folder.append(
                         make_wall_block(
                             ref, used_md5, tpl, "Wall", pos1, (30.0, 36.0, seg_len),
                             pitch_rad=pitch, yaw_rad=yaw, wall_color=w_col, grass_color=g_col,
                         )
                     )
-                    # Tier 2: tall outer canyon wall (X = +/-125..195, top +62 above SlopeFloor)
+                    # Tier 2: tall outer canyon wall (X = +/-100..170, top +62 above SlopeFloor)
                     wy2 = 24.0
-                    pos2 = (side * 160.0, cy + wy2 * cp - lz * sp, cz + wy2 * sp + lz * cp)
+                    pos2 = (side * 135.0, cy + wy2 * cp - lz * sp, cz + wy2 * sp + lz * cp)
                     seg_folder.append(
                         make_wall_block(
                             ref, used_md5, tpl, "Wall", pos2, (70.0, 68.0, seg_len),
@@ -1234,7 +1342,7 @@ def build():
     for fn in (
         "Train_Rep", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
-        "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
+        "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
     ):
         el, _ = make_item("RemoteFunction", fn)

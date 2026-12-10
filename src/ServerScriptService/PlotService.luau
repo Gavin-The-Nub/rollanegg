@@ -480,6 +480,11 @@ function PlotService.PickUpPet(player: Player, padIndex: any)
 	return { ok = true }
 end
 
+local function getPetSellValue(pet: any): number
+	local sellMult = if GameConfig.Economy and GameConfig.Economy.SellMultiplier then GameConfig.Economy.SellMultiplier else 20
+	return math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
+end
+
 function PlotService.SellPet(player: Player, petUid: any)
 	if typeof(petUid) ~= "string" then
 		return { ok = false, error = "Invalid petUid" }
@@ -497,13 +502,40 @@ function PlotService.SellPet(player: Player, petUid: any)
 			data.PlacedPets[k] = nil
 		end
 	end
-	local sellMult = if GameConfig.Economy and GameConfig.Economy.SellMultiplier then GameConfig.Economy.SellMultiplier else 20
-	local sellValue = math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
+	local sellValue = getPetSellValue(pet)
 	data.PetInventory[petUid] = nil
 	data.Money += sellValue
 	refreshPlotVisuals(player)
 	playerData.SyncPlayer(player)
 	return { ok = true, earned = sellValue }
+end
+
+function PlotService.SellAllBackpack(player: Player)
+	local data, err = getLoadedProfile(player)
+	if not data then
+		return { ok = false, error = err }
+	end
+	local placedByUid: { [string]: boolean } = {}
+	for _, uid in pairs(data.PlacedPets or {}) do
+		placedByUid[uid] = true
+	end
+	local toSell: { string } = {}
+	local totalEarned = 0
+	for uid, pet in pairs(data.PetInventory or {}) do
+		if not placedByUid[uid] then
+			table.insert(toSell, uid)
+			totalEarned += getPetSellValue(pet)
+		end
+	end
+	if #toSell == 0 then
+		return { ok = false, error = "No pets in your backpack!" }
+	end
+	for _, uid in ipairs(toSell) do
+		data.PetInventory[uid] = nil
+	end
+	data.Money += totalEarned
+	playerData.SyncPlayer(player)
+	return { ok = true, count = #toSell, earned = totalEarned }
 end
 
 function PlotService.EquipBest(player: Player)

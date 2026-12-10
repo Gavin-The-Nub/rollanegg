@@ -15,6 +15,7 @@ local CLIENT_FILES = {
 	"RollController.luau",
 	"PlotController.luau",
 	"ShopController.luau",
+	"SellController.luau",
 	"ClientMain.client.luau",
 }
 
@@ -155,5 +156,11 @@ Runner.assertTrue(string.find(plotSrc, "LocalTransparencyModifier", 1, true) ~= 
 
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
+
+local rollSrc = fs.readFile(CLIENT_DIR .. "/RollController.luau")
+Runner.assertTrue(string.find(rollSrc, "ThrowAnimMath", 1, true) ~= nil, "RollController must reference ThrowAnimMath")
+Runner.assertTrue(string.find(rollSrc, "RollStrip", 1, true) ~= nil, "RollController must reference RollStrip")
+Runner.assertTrue(string.find(rollSrc, "TAP TO THROW!", 1, true) ~= nil, "RollController must display TAP TO THROW!")
+Runner.assertTrue(string.find(rollSrc, "SliderPill", 1, true) ~= nil, "RollController must build vertical SliderPill")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

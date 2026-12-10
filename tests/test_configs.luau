@@ -51,7 +51,7 @@ Runner.assertEq(cfg.GameConfig.SlopeStartZ, -75, "SlopeStartZ must be -75")
 Runner.assertEq(cfg.GameConfig.SlopeStartY, 1448, "SlopeStartY must be 1448")
 Runner.assertEq(cfg.GameConfig.SlopeEndZ, -3200, "SlopeEndZ must be -3200")
 Runner.assertEq(cfg.GameConfig.SlopeEndY, 50, "SlopeEndY must be 50")
-Runner.assertEq(cfg.GameConfig.TrackHalfWidth, 95, "TrackHalfWidth must be 95")
+Runner.assertEq(cfg.GameConfig.TrackHalfWidth, 70, "TrackHalfWidth must be 70")
 
 -- 1. AreasConfig has all 19 areas with continuous distances & visual slope
 Runner.assertEq(cfg.AreasConfig.Count(), 19, "Expected 19 zones")

@@ -17,7 +17,7 @@ return {
 	SlopeStartY = 1448,
 	SlopeEndZ = -3200,
 	SlopeEndY = 50,
-	TrackHalfWidth = 95,
+	TrackHalfWidth = 70,
 	TrainCooldown = 0.45,
 	PlotTickInterval = 1.0,
 	Economy = {

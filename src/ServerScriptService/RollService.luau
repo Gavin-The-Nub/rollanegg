@@ -128,7 +128,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 
 	local rollId = HttpService:GenerateGUID(false)
 	local duration = SlopeMath.ComputeRollDuration(targetDistance)
-	local lateralOffset = (rng:NextNumber() * 2 - 1) * 24
+	local lateralOffset = (rng:NextNumber() * 2 - 1) * 22
 	local trajectory = SlopeMath.SampleTrajectory(targetDistance, 64, lateralOffset)
 
 	local rollEntry: { rollId: string, petRecord: any, timeoutThread: thread? } = {

@@ -16,6 +16,7 @@ local TrainingController = require(script.Parent:WaitForChild("TrainingControlle
 local RollController = require(script.Parent:WaitForChild("RollController"))
 local PlotController = require(script.Parent:WaitForChild("PlotController"))
 local ShopController = require(script.Parent:WaitForChild("ShopController"))
+local SellController = require(script.Parent:WaitForChild("SellController"))
 
 local DataSync = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Data_Sync") :: RemoteEvent
 DataSync.OnClientEvent:Connect(function(newData)
@@ -24,6 +25,7 @@ end)
 
 local toggleShop = ShopController.Init(rootGui)
 local togglePets = PlotController.Init(rootGui)
+SellController.Init(rootGui)
 HUDController.Init(rootGui, toggleShop, togglePets)
 TrainingController.Init(rootGui)
 RollController.Init(rootGui)

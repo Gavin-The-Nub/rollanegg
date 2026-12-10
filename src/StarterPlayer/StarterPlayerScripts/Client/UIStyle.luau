@@ -1,7 +1,9 @@
 --!strict
 -- Cartoon HUD & modal styling matching Throw Food For Animals (UITheme + Icons Pack).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
@@ -309,7 +311,14 @@ function UIStyle.GlossButton(props: {
 	return btn
 end
 
-function UIStyle.ModalPanel(rootGui: ScreenGui, name: string, width: number, height: number, titleText: string): (Frame, Frame, TextButton)
+function UIStyle.ModalPanel(
+	rootGui: ScreenGui,
+	name: string,
+	width: number,
+	height: number,
+	titleText: string,
+	headerColors: { Color3 }?
+): (Frame, Frame, TextButton)
 	local panel = Instance.new("Frame")
 	panel.Name = name
 	panel.Size = UDim2.fromOffset(width, height)
@@ -332,7 +341,9 @@ function UIStyle.ModalPanel(rootGui: ScreenGui, name: string, width: number, hei
 	header.Parent = panel
 	UIStyle.Corner(header, 12)
 	UIStyle.Stroke(header, 3)
-	UIStyle.Gradient(header, UIStyle.Colors.HeaderA, UIStyle.Colors.HeaderB, 90)
+	local topHeaderCol = if headerColors and headerColors[1] then headerColors[1] else UIStyle.Colors.HeaderA
+	local botHeaderCol = if headerColors and headerColors[2] then headerColors[2] else UIStyle.Colors.HeaderB
+	UIStyle.Gradient(header, topHeaderCol, botHeaderCol, 90)
 
 	UIStyle.Text({
 		Parent = header,
@@ -414,6 +425,97 @@ function UIStyle.ShowModelInViewport(vp: ViewportFrame, template: Instance?, yaw
 	cam.CFrame = CFrame.lookAt(boxCf.Position + Vector3.new(dist * 0.35, dist * 0.25, dist), boxCf.Position)
 	cam.Parent = vp
 	vp.CurrentCamera = cam
+end
+
+-- Connects a stall's ProximityPrompt, ZonePad auto-open/close, and ActivationCircle pulse to a modal panel.
+function UIStyle.BindStallZone(
+	stallModel: Instance,
+	panel: Frame,
+	onOpened: () -> (),
+	canAutoOpen: (() -> boolean)?
+)
+	local insideZone = false
+	local openedByZone = false
+	local dismissedUntilExit = false
+
+	local prompt = stallModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if prompt then
+		prompt.Triggered:Connect(function()
+			dismissedUntilExit = false
+			openedByZone = insideZone
+			panel.Visible = true
+			onOpened()
+		end)
+	end
+
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible then
+			if insideZone then
+				dismissedUntilExit = true
+			end
+			openedByZone = false
+		end
+	end)
+
+	local circle = stallModel:FindFirstChild("ActivationCircle", true)
+	if circle and circle:IsA("BasePart") then
+		task.spawn(function()
+			local tweenInfo = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			while circle.Parent do
+				TweenService:Create(circle, tweenInfo, { Transparency = 0.55 }):Play()
+				task.wait(1.2)
+				if not circle.Parent then
+					break
+				end
+				TweenService:Create(circle, tweenInfo, { Transparency = 0.85 }):Play()
+				task.wait(1.2)
+			end
+		end)
+	end
+
+	local zonePad = stallModel:FindFirstChild("ZonePad", true)
+	if zonePad and zonePad:IsA("BasePart") then
+		RunService.Heartbeat:Connect(function()
+			local lp = Players.LocalPlayer
+			local char = if lp then lp.Character else nil
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if not (hrp and hrp:IsA("BasePart")) then
+				if insideZone and panel.Visible and openedByZone then
+					panel.Visible = false
+				end
+				insideZone = false
+				openedByZone = false
+				dismissedUntilExit = false
+				return
+			end
+
+			local localPos = zonePad.CFrame:PointToObjectSpace(hrp.Position)
+			local half = zonePad.Size * 0.5
+			local radius = math.min(half.Y, half.Z)
+			local horizDist = Vector2.new(localPos.Y, localPos.Z).Magnitude
+			local inHeight = math.abs(localPos.X) <= (half.X + 2.0)
+
+			if not insideZone then
+				if inHeight and horizDist <= (radius + 0.25) then
+					insideZone = true
+					if not dismissedUntilExit and not panel.Visible and (not canAutoOpen or canAutoOpen()) then
+						openedByZone = true
+						panel.Visible = true
+						onOpened()
+					end
+				end
+			else
+				if not inHeight or horizDist > (radius + 2.0) then
+					insideZone = false
+					dismissedUntilExit = false
+					if panel.Visible and openedByZone then
+						panel.Visible = false
+					end
+					openedByZone = false
+				end
+			end
+		end)
+	end
 end
 
 return UIStyle

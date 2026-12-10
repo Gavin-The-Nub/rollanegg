@@ -74,7 +74,15 @@ local remoteCooldowns: { [number]: { [string]: number } } = {}
 
 local function bindRF(name: string, fn: (Player, ...any) -> any, cooldownSec: number?)
 	local cooldown = if cooldownSec ~= nil then cooldownSec else DEFAULT_RF_COOLDOWN
-	local rf = Remotes:WaitForChild(name) :: RemoteFunction
+	local rf: any = if typeof((Remotes :: any).FindFirstChild) == "function"
+		then (Remotes :: any):FindFirstChild(name)
+		else Remotes:WaitForChild(name)
+	if not rf then
+		local created = Instance.new("RemoteFunction")
+		created.Name = name
+		created.Parent = Remotes
+		rf = created
+	end
 	rf.OnServerInvoke = function(player: Player, ...: any)
 		if not player or not player:IsDescendantOf(game) then
 			return { ok = false, error = "Invalid player" }
@@ -156,6 +164,10 @@ end)
 
 bindRF("Plot_SellPet", function(player, petUid)
 	return PlotService.SellPet(player, petUid)
+end)
+
+bindRF("Plot_SellAll", function(player)
+	return PlotService.SellAllBackpack(player)
 end)
 
 bindRF("Plot_EquipBest", function(player)

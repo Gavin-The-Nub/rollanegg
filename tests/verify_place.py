@@ -200,8 +200,28 @@ def main():
     shop = find_child(ws, "Shop")
     assert shop is not None, "Shop missing"
     assert find_descendant(shop, "ShopPrompt") is not None, "ShopPrompt missing"
-    assert find_child(shop, "FoodShop") is not None, "Shop.FoodShop template model missing"
-    assert any(el.attrib.get("class") == "BillboardGui" for el in shop.iter("Item")), "Shop sign BillboardGui missing"
+    food_shop = find_child(shop, "FoodShop")
+    assert food_shop is not None, "Shop.FoodShop template model missing"
+    assert find_child(food_shop, "ZonePad") is not None, "Shop.FoodShop.ZonePad missing"
+    assert find_child(food_shop, "ActivationCircle") is not None, "Shop.FoodShop.ActivationCircle missing"
+    shop_bb = find_descendant(shop, "Label")
+    assert shop_bb is not None and shop_bb.attrib.get("class") == "BillboardGui", "Shop sign BillboardGui missing"
+    shop_lbl = find_child(shop_bb, "Text")
+    assert shop_lbl is not None and get_prop(shop_lbl, "Text").text == "TRAILS", "Shop sign must say TRAILS"
+
+    summit_plaza = find_child(ws, "SummitPlaza")
+    assert summit_plaza is not None, "SummitPlaza missing"
+    sell_place = find_child(summit_plaza, "SellPlace") or find_child(ws, "SellPlace")
+    assert sell_place is not None, "SellPlace missing"
+    assert find_descendant(sell_place, "SellPrompt") is not None, "SellPrompt missing"
+    assert find_child(sell_place, "Tent Roof") is not None, "SellPlace.Tent Roof missing"
+    assert find_child(sell_place, "Wood") is not None, "SellPlace.Wood missing"
+    assert find_child(sell_place, "ZonePad") is not None, "SellPlace.ZonePad missing"
+    assert find_child(sell_place, "ActivationCircle") is not None, "SellPlace.ActivationCircle missing"
+    sell_bb = find_descendant(sell_place, "Label")
+    assert sell_bb is not None and sell_bb.attrib.get("class") == "BillboardGui", "SellPlace sign BillboardGui missing"
+    sell_lbl = find_child(sell_bb, "Text")
+    assert sell_lbl is not None and get_prop(sell_lbl, "Text").text == "SELL", "SellPlace sign must say SELL"
 
     assert find_child(ws, "TrainingStations") is None, "TrainingStations should be removed"
 
@@ -221,7 +241,12 @@ def main():
 
     ramp = find_child(ws, "LaunchRamp")
     assert ramp is not None, "LaunchRamp missing"
-    assert find_descendant(ramp, "RollPrompt") is not None, "RollPrompt missing"
+    roll_strip = find_child(ramp, "RollStrip")
+    assert roll_strip is not None, "RollStrip missing in LaunchRamp"
+    rs_sz = get_prop(roll_strip, "size")
+    assert rs_sz is not None and abs(float(rs_sz.find("X").text) - 140.0) < 0.1, "RollStrip width must be 140"
+    assert find_child(ramp, "CrossLine") is not None, "CrossLine missing in LaunchRamp"
+    assert find_child(ramp, "RimBarrier") is not None, "RimBarrier missing in LaunchRamp"
 
     summit_plaza = find_child(ws, "SummitPlaza")
     assert summit_plaza is not None, "SummitPlaza missing"
@@ -238,6 +263,10 @@ def main():
     assert last_name == "EclipseKingdom", f"Expected last zone EclipseKingdom, got {last_name}"
     for zm in zone_items:
         zname = get_prop(zm, "Name").text
+        sf = find_child(zm, "SlopeFloor")
+        assert sf is not None, f"Missing SlopeFloor in {zname}"
+        sf_sz = get_prop(sf, "size")
+        assert sf_sz is not None and abs(float(sf_sz.find("X").text) - 140.0) < 0.1, f"SlopeFloor width in {zname} must be 140"
         ws_segs = find_child(zm, "WallSegments")
         assert ws_segs is not None and len([c for c in ws_segs if c.tag == "Item"]) >= 2, f"Missing WallSegments in {zname}"
         zp = find_child(zm, "ZoneProps")
@@ -294,7 +323,7 @@ def main():
     for fn in (
         "Train_Rep", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
-        "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
+        "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
     ):
         el = find_child(rem, fn)

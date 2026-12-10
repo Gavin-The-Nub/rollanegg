@@ -213,6 +213,26 @@ Runner.assertEq(sellRes.ok, true, "SellPet succeeds")
 Runner.assertTrue(data.Money > moneyBeforeSell, "SellPet grants money")
 Runner.assertEq(data.PetInventory[uid], nil, "Sold pet removed from PetInventory")
 
+-- SellAllBackpack: sells only unplaced backpack pets and keeps placed pets intact
+local sellPlr = { UserId = 250, Name = "Seller" }
+local sellData = PlayerDataService.LoadPlayer(sellPlr)
+Runner.assertEq(PlotService.SellAllBackpack(sellPlr).ok, false, "SellAllBackpack rejects empty backpack")
+sellData.PetInventory["pet-placed"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 10 }
+sellData.PetInventory["pet-bag-1"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 2 }
+sellData.PetInventory["pet-bag-2"] = { petId = "Bear", name = "Bear", rarity = "Rare", mutation = "Gold", finalIncome = 5 }
+sellData.PlacedPets["1"] = "pet-placed"
+local sellMoneyStart = sellData.Money
+local sellAllRes = PlotService.SellAllBackpack(sellPlr)
+Runner.assertEq(sellAllRes.ok, true, "SellAllBackpack succeeds with backpack pets")
+Runner.assertEq(sellAllRes.count, 2, "SellAllBackpack sells exactly 2 unplaced pets")
+Runner.assertEq(sellAllRes.earned, 40 + 100, "SellAllBackpack awards 20x income sum")
+Runner.assertEq(sellData.Money, sellMoneyStart + 140, "SellAllBackpack credits Money")
+Runner.assertTrue(sellData.PetInventory["pet-placed"] ~= nil, "SellAllBackpack keeps placed pet")
+Runner.assertEq(sellData.PetInventory["pet-bag-1"], nil, "SellAllBackpack removes bag pet 1")
+Runner.assertEq(sellData.PetInventory["pet-bag-2"], nil, "SellAllBackpack removes bag pet 2")
+Runner.assertEq(PlotService.SellAllBackpack(sellPlr).ok, false, "SellAllBackpack rejects when only placed pets remain")
+PlayerDataService.UnloadPlayer(sellPlr)
+
 -- Plot full & release
 local GameConfig = req(configFolder.GameConfig)
 local extraPlayers = {}

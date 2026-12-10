@@ -18,7 +18,7 @@ local configFolder = makeFolder("src/ReplicatedStorage/Config", {
 	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig"
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
-	"SlopeMath", "RollMeterMath", "PetRoll", "Boosts", "NumberFormat", "EggHatchMath", "PullUpAnimMath"
+	"SlopeMath", "RollMeterMath", "PetRoll", "Boosts", "NumberFormat", "EggHatchMath", "PullUpAnimMath", "ThrowAnimMath"
 })
 local repStorage = {
 	Config = configFolder,
@@ -242,5 +242,20 @@ Runner.assertNear(lockOff.Y, 1.0, 1e-4, "Hand lock Y offset brings hands onto ba
 local trainCam, trainFocus = PullUpAnimMath.ComputeTrainingCamera(Vector3.new(62, 1460.5, -42))
 Runner.assertNear(trainFocus.Y, 1458.3, 1e-4, "Training camera focus is 2.2 below bar")
 Runner.assertNear(trainCam.Z, -42 + 9.969386, 1e-4, "Training camera Z offset matches reference")
+
+-- ThrowAnimMath tests
+local ThrowAnimMath = customRequire(sharedFolder.ThrowAnimMath)
+Runner.assertNear(ThrowAnimMath.THROW_LENGTH, 1.23333335, 1e-4, "Throw animation length matches reference")
+Runner.assertNear(ThrowAnimMath.THROW_RELEASE_TIME, 0.98333335, 1e-4, "Throw release marker time matches reference")
+Runner.assertEq(#ThrowAnimMath.SMASH_TIMES, 2, "Throw animation has 2 Smash markers")
+local tPos0 = ThrowAnimMath.SampleBonePosition("Torso", 0)
+local tPosRel = ThrowAnimMath.SampleBonePosition("Torso", ThrowAnimMath.THROW_RELEASE_TIME)
+local tPosEnd = ThrowAnimMath.SampleBonePosition("Torso", ThrowAnimMath.THROW_LENGTH)
+Runner.assertTrue(tPosRel.Z ~= tPos0.Z, "Throw Torso position animates from start to release")
+Runner.assertNear(tPosEnd.Y, -1.17, 0.02, "Throw Torso ends in follow-through")
+local r6Torso0 = ThrowAnimMath.SampleR6BoneCFrame("Torso", 0)
+local r6TorsoEnd = ThrowAnimMath.SampleR6BoneCFrame("Torso", ThrowAnimMath.THROW_LENGTH + 1)
+Runner.assertNear(r6Torso0.Position.X, -0.21, 0.02, "SampleR6BoneCFrame start X")
+Runner.assertNear(r6TorsoEnd.Position.Y, -1.17, 0.02, "SampleR6BoneCFrame clamps to end keyframe")
 
 print("ALL SHARED TESTS PASSED")

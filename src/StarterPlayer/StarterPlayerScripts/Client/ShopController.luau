@@ -158,13 +158,9 @@ function ShopController.Init(rootGui: ScreenGui): (string?) -> ()
 	task.spawn(function()
 		local shopModel = Workspace:WaitForChild("Shop", 10)
 		if shopModel then
-			local prompt = shopModel:FindFirstChildWhichIsA("ProximityPrompt", true)
-			if prompt then
-				prompt.Triggered:Connect(function()
-					panel.Visible = true
-					render()
-				end)
-			end
+			UIStyle.BindStallZone(shopModel, panel, render, function()
+				return ClientState.HudVisible
+			end)
 		end
 	end)
 

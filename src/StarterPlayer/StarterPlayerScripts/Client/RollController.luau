@@ -16,6 +16,7 @@ local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local EggHatchMath = require(Shared:WaitForChild("EggHatchMath"))
 local RollMeterMath = require(Shared:WaitForChild("RollMeterMath"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
+local ThrowAnimMath = require(Shared:WaitForChild("ThrowAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
@@ -24,6 +25,69 @@ local RollFinish = Remotes:WaitForChild("Roll_Finish") :: RemoteFunction
 
 local RollController = {}
 local isRolling = false
+local isAiming = false
+
+type CharRig = {
+	motorsByPart: { [string]: Motor6D },
+	isR6: boolean,
+	hrp: BasePart?,
+	rightHand: BasePart?,
+}
+
+local function getCharRig(char: Model): CharRig
+	local motorsByPart: { [string]: Motor6D } = {}
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") and desc.Part1 then
+			motorsByPart[desc.Part1.Name] = desc
+		end
+	end
+	local lowerTorso = motorsByPart["LowerTorso"]
+	local torso = motorsByPart["Torso"]
+	local rightHand = (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
+	return {
+		motorsByPart = motorsByPart,
+		isR6 = torso ~= nil and lowerTorso == nil,
+		hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?,
+		rightHand = rightHand,
+	}
+end
+
+local function resetCharMotors(char: Model)
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") then
+			desc.Transform = CFrame.new()
+		end
+	end
+end
+
+local function applyCharacterThrowPose(rig: CharRig, timePos: number)
+	if rig.isR6 then
+		for boneName in pairs(ThrowAnimMath.R6_TRACKS) do
+			local motor = rig.motorsByPart[boneName]
+			if motor and motor.Parent then
+				motor.Transform = ThrowAnimMath.SampleR6BoneCFrame(boneName, timePos)
+			end
+		end
+	else
+		for r6Bone, r15Part in pairs(ThrowAnimMath.R6_TO_R15_PART) do
+			local motor = rig.motorsByPart[r15Part]
+			if motor and motor.Parent then
+				motor.Transform = ThrowAnimMath.SampleR15BoneCFrame(r6Bone, timePos)
+			end
+		end
+	end
+end
+
+local function getHandThrowPosition(rig: CharRig, fallbackPos: Vector3): Vector3
+	local hand = rig.rightHand
+	if hand and hand.Parent then
+		if rig.isR6 then
+			return (hand.CFrame * CFrame.new(0, -1.0, -0.35)).Position
+		end
+		return (hand.CFrame * CFrame.new(0, -0.25, -0.25)).Position
+	end
+	return fallbackPos + Vector3.new(1.5, 0.5, -1.0)
+end
 
 local function attachTrail(targetPart: BasePart, trailCfg: any)
 	local a0 = Instance.new("Attachment")
@@ -465,59 +529,120 @@ local function punchGui(guiObj: GuiObject, amount: number, duration: number)
 end
 
 function RollController.Init(rootGui: ScreenGui)
-	-- Launch Meter Overlay (cartoon UIStyle)
+	-- Full-screen tap catcher for vertical "TAP TO THROW!" meter
+	local tapCatcher = Instance.new("TextButton")
+	tapCatcher.Name = "ThrowTapCatcher"
+	tapCatcher.Size = UDim2.fromScale(1, 1)
+	tapCatcher.BackgroundTransparency = 1
+	tapCatcher.Text = ""
+	tapCatcher.AutoButtonColor = false
+	tapCatcher.Visible = false
+	tapCatcher.ZIndex = 19
+	tapCatcher.Parent = rootGui
+
+	-- Vertical pill power meter matching Throw Food For Animals
 	local meterFrame = Instance.new("Frame")
-	meterFrame.Size = UDim2.fromOffset(340, 86)
-	meterFrame.Position = UDim2.new(0.5, 0, 0.78, 0)
-	meterFrame.AnchorPoint = Vector2.new(0.5, 0)
-	meterFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+	meterFrame.Name = "ThrowMeterContainer"
+	meterFrame.Size = UDim2.new(0, 220, 0.56, 0)
+	meterFrame.Position = UDim2.fromScale(0.5, 0.49)
+	meterFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	meterFrame.BackgroundTransparency = 1
 	meterFrame.Visible = false
 	meterFrame.ZIndex = 20
 	meterFrame.Parent = rootGui
-	UIStyle.Corner(meterFrame, 16)
-	UIStyle.Stroke(meterFrame, 4)
-	UIStyle.Gradient(meterFrame, UIStyle.Colors.PanelA, UIStyle.Colors.PanelB, 90)
 
-	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.fromScale(0.9, 0.32)
-	barBg.Position = UDim2.fromScale(0.05, 0.14)
-	barBg.BackgroundColor3 = Color3.fromRGB(32, 36, 48)
-	barBg.ZIndex = 21
-	barBg.Parent = meterFrame
-	UIStyle.Corner(barBg, 8)
-	UIStyle.Stroke(barBg, 2.5)
+	local meterConstraint = Instance.new("UISizeConstraint")
+	meterConstraint.MinSize = Vector2.new(180, 240)
+	meterConstraint.MaxSize = Vector2.new(260, 430)
+	meterConstraint.Parent = meterFrame
 
-	local barFill = Instance.new("Frame")
-	barFill.Size = UDim2.fromScale(0.5, 1)
-	barFill.BackgroundColor3 = Color3.new(1, 1, 1)
-	barFill.ZIndex = 22
-	barFill.Parent = barBg
-	UIStyle.Corner(barFill, 8)
-	UIStyle.Gradient(barFill, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
+	local barTrack = Instance.new("Frame")
+	barTrack.Name = "BarTrack"
+	barTrack.Size = UDim2.new(0, 52, 1, -56)
+	barTrack.Position = UDim2.fromScale(0.5, 0)
+	barTrack.AnchorPoint = Vector2.new(0.5, 0)
+	barTrack.BackgroundColor3 = Color3.new(1, 1, 1)
+	barTrack.BorderSizePixel = 0
+	barTrack.ZIndex = 21
+	barTrack.Parent = meterFrame
+	UIStyle.Corner(barTrack, 0, 0.5)
+	UIStyle.Stroke(barTrack, 4.5, UIStyle.Colors.StrokeDark)
 
-	local rollBtn = UIStyle.GlossButton({
-		Parent = meterFrame,
-		Text = "RELEASE EGG!",
-		Size = UDim2.fromScale(0.60, 0.40),
-		Position = UDim2.fromScale(0.05, 0.53),
-		TopColor = UIStyle.Colors.YellowA,
-		BottomColor = UIStyle.Colors.YellowB,
-		Corner = 10,
-		Stroke = 3,
-		ZIndex = 22,
+	local barGrad = Instance.new("UIGradient")
+	barGrad.Rotation = 90
+	barGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromRGB(68, 242, 72)),
+		ColorSequenceKeypoint.new(0.32, Color3.fromRGB(172, 244, 62)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 218, 52)),
+		ColorSequenceKeypoint.new(0.78, Color3.fromRGB(255, 148, 42)),
+		ColorSequenceKeypoint.new(1.0, Color3.fromRGB(246, 68, 44)),
 	})
+	barGrad.Parent = barTrack
+
+	-- 4 horizontal black dividers splitting the bar into 5 equal segments
+	for segIdx = 1, 4 do
+		local div = Instance.new("Frame")
+		div.Name = "SegmentDivider_" .. tostring(segIdx)
+		div.Size = UDim2.new(1, 0, 0, 3)
+		div.Position = UDim2.fromScale(0, segIdx * 0.2)
+		div.AnchorPoint = Vector2.new(0, 0.5)
+		div.BackgroundColor3 = UIStyle.Colors.StrokeDark
+		div.BorderSizePixel = 0
+		div.ZIndex = 22
+		div.Parent = barTrack
+	end
+
+	-- Horizontal white pill slider indicator
+	local sliderPill = Instance.new("Frame")
+	sliderPill.Name = "SliderPill"
+	sliderPill.Size = UDim2.fromOffset(72, 16)
+	sliderPill.Position = UDim2.fromScale(0.5, 0.5)
+	sliderPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	sliderPill.BackgroundColor3 = Color3.new(1, 1, 1)
+	sliderPill.BorderSizePixel = 0
+	sliderPill.ZIndex = 24
+	sliderPill.Parent = barTrack
+	UIStyle.Corner(sliderPill, 0, 0.5)
+	UIStyle.Stroke(sliderPill, 3.5, UIStyle.Colors.StrokeDark)
+
+	local meterPowerLbl = UIStyle.Text({
+		Parent = sliderPill,
+		Text = "+10",
+		Size = UDim2.fromOffset(92, 34),
+		Position = UDim2.new(1, 12, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		AlignX = Enum.TextXAlignment.Left,
+		Color = Color3.new(1, 1, 1),
+		StrokeThickness = 3.5,
+		ZIndex = 25,
+	})
+	meterPowerLbl.Name = "BonusLabel"
+
+	local tapThrowLbl = UIStyle.Text({
+		Parent = meterFrame,
+		Text = "TAP TO THROW!",
+		Size = UDim2.new(1.55, 0, 0, 44),
+		Position = UDim2.new(0.5, 0, 1, 0),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Color = Color3.new(1, 1, 1),
+		StrokeThickness = 4,
+		ZIndex = 25,
+	})
+	tapThrowLbl.Name = "TapToThrowLabel"
 
 	local cancelBtn = UIStyle.GlossButton({
-		Parent = meterFrame,
+		Parent = rootGui,
 		Text = "Cancel",
-		Size = UDim2.fromScale(0.26, 0.40),
-		Position = UDim2.fromScale(0.69, 0.53),
+		Size = UDim2.fromOffset(112, 40),
+		Position = UDim2.new(0.97, 0, 0.94, 0),
+		AnchorPoint = Vector2.new(1, 1),
 		TopColor = UIStyle.Colors.RedA,
 		BottomColor = UIStyle.Colors.RedB,
-		Corner = 10,
+		Corner = 12,
 		Stroke = 3,
-		ZIndex = 22,
+		ZIndex = 26,
 	})
+	cancelBtn.Visible = false
 
 	local skipBtn = UIStyle.GlossButton({
 		Parent = rootGui,
@@ -598,42 +723,131 @@ function RollController.Init(rootGui: ScreenGui)
 	continueHint.Visible = false
 
 	local meterVal = 0.5
-	local meterActive = false
 	local meterStartTime = 0
 	local skipRequested = false
-	local meterPowerLbl = UIStyle.Text({
-		Parent = barBg,
-		Text = "+10 POWER",
-		Size = UDim2.fromScale(1, 1),
-		StrokeThickness = 2,
-		ZIndex = 24,
-	})
+	local requiresExitFromStrip = false
+	local stripCooldownUntil = 0
+
+	type AimSession = {
+		char: Model,
+		rig: CharRig,
+		hrp: BasePart,
+		humanoid: Humanoid,
+		animateScript: LocalScript?,
+		prevAnimateDisabled: boolean,
+		prevAnchored: boolean,
+		prevAutoRotate: boolean,
+		prevPlatformStand: boolean,
+		prevWalkSpeed: number,
+		prevCamType: Enum.CameraType,
+		prevFov: number,
+		standPos: Vector3,
+		exitPos: Vector3,
+		previewEgg: Instance?,
+		aimInputConn: RBXScriptConnection?,
+		diedConn: RBXScriptConnection?,
+	}
+	local activeAim: AimSession? = nil
+
+	local function restoreAimCharacter(session: AimSession, moveToExit: boolean)
+		if session.aimInputConn then
+			session.aimInputConn:Disconnect()
+			session.aimInputConn = nil
+		end
+		if session.diedConn then
+			session.diedConn:Disconnect()
+			session.diedConn = nil
+		end
+		resetCharMotors(session.char)
+		if session.hrp.Parent then
+			session.hrp.Anchored = session.prevAnchored
+			session.hrp.AssemblyLinearVelocity = Vector3.zero
+			session.hrp.AssemblyAngularVelocity = Vector3.zero
+			if moveToExit then
+				session.hrp.CFrame = CFrame.lookAt(session.exitPos, session.exitPos + Vector3.new(0, 0, -1))
+			end
+		end
+		if session.humanoid.Parent then
+			session.humanoid.AutoRotate = session.prevAutoRotate
+			session.humanoid.PlatformStand = session.prevPlatformStand
+			session.humanoid.WalkSpeed = session.prevWalkSpeed
+		end
+		if session.animateScript and session.animateScript.Parent then
+			session.animateScript.Disabled = session.prevAnimateDisabled
+		end
+	end
+
+	local function restoreAimCamera(session: AimSession)
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CameraType = session.prevCamType
+			cam.FieldOfView = session.prevFov
+		end
+	end
+
+	local function hideAimUI()
+		tapCatcher.Visible = false
+		meterFrame.Visible = false
+		cancelBtn.Visible = false
+	end
+
+	local function cancelAimSession()
+		local session = activeAim
+		if not session then
+			return
+		end
+		activeAim = nil
+		isAiming = false
+		hideAimUI()
+		if session.previewEgg and session.previewEgg.Parent then
+			session.previewEgg:Destroy()
+		end
+		restoreAimCharacter(session, true)
+		restoreAimCamera(session)
+		ClientState.SetHudVisible(true)
+		requiresExitFromStrip = true
+		stripCooldownUntil = os.clock() + 0.65
+	end
+
 	RunService.RenderStepped:Connect(function()
-		if meterActive then
+		if isAiming and activeAim then
+			if not activeAim.char.Parent or activeAim.humanoid.Health <= 0 then
+				cancelAimSession()
+				return
+			end
 			meterVal = RollMeterMath.Position(os.clock() - meterStartTime)
-			barFill.Size = UDim2.fromScale(math.max(0.03, meterVal), 1)
+			local yScale = 0.93 - meterVal * 0.86
+			sliderPill.Position = UDim2.fromScale(0.5, yScale)
 			local bonus = RollMeterMath.BonusStuds(meterVal)
-			local rating = RollMeterMath.RatingFor(meterVal)
-			meterPowerLbl.Text = ("%s  +%d POWER"):format(rating.Text, bonus)
-			meterPowerLbl.TextColor3 = rating.Color
+			meterPowerLbl.Text = "+" .. tostring(bonus)
+			if activeAim.previewEgg and activeAim.previewEgg.Parent then
+				local holdPos = getHandThrowPosition(activeAim.rig, activeAim.standPos)
+				setVisualCFrame(activeAim.previewEgg, CFrame.new(holdPos))
+			end
 		end
 	end)
 
-	cancelBtn.MouseButton1Click:Connect(function()
-		meterActive = false
-		meterFrame.Visible = false
-	end)
+	cancelBtn.MouseButton1Click:Connect(cancelAimSession)
 
 	skipBtn.MouseButton1Click:Connect(function()
 		skipRequested = true
 	end)
 
 	local function executeRoll()
-		if isRolling then
+		if isRolling or not isAiming then
 			return
 		end
-		meterActive = false
-		meterFrame.Visible = false
+		local session = activeAim
+		if not session then
+			return
+		end
+		activeAim = nil
+		isAiming = false
+		if session.aimInputConn then
+			session.aimInputConn:Disconnect()
+			session.aimInputConn = nil
+		end
+		hideAimUI()
 		isRolling = true
 		skipRequested = false
 
@@ -641,22 +855,43 @@ function RollController.Init(rootGui: ScreenGui)
 		local bonus = RollMeterMath.BonusStuds(meterVal)
 		ClientState.Notify(("%s  +%d Power"):format(rating.Text, bonus), rating.Color)
 
-		local eggVisual: Instance? = nil
+		local eggVisual: Instance? = session.previewEgg
 		local hatchPetVisual: Model? = nil
 		local fxGui: ScreenGui? = nil
 		local rollZoneBanner: TextLabel? = nil
 		local inputConn: RBXScriptConnection? = nil
+		local animSteppedConn: RBXScriptConnection? = nil
+		local charRestored = false
 		local cam = Workspace.CurrentCamera
-		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
-		local prevFov = if cam then cam.FieldOfView else 70
-		ClientState.SetHudVisible(false)
+		local prevCamType = session.prevCamType
+		local prevFov = session.prevFov
+
+		local function ensureCharRestored()
+			if not charRestored then
+				charRestored = true
+				if animSteppedConn then
+					animSteppedConn:Disconnect()
+					animSteppedConn = nil
+				end
+				restoreAimCharacter(session, true)
+			end
+		end
 
 		local ok, err = pcall(function()
-			local res = RollStart:InvokeServer(meterVal, ClientState.Data.ThrowPower or 0)
-			if not res or not res.ok then
-				ClientState.Notify((res and res.error) or "Could not start roll", Color3.fromRGB(255, 95, 95))
-				return
-			end
+			-- Start server roll resolution immediately while the throw wind-up animation plays
+			local rollRes: any = nil
+			local rollDone = false
+			task.spawn(function()
+				local sOk, sRes = pcall(function()
+					return RollStart:InvokeServer(meterVal, ClientState.Data.ThrowPower or 0)
+				end)
+				if sOk then
+					rollRes = sRes
+				else
+					rollRes = { ok = false, error = tostring(sRes) }
+				end
+				rollDone = true
+			end)
 
 			local musicFolder = ReplicatedStorage:FindFirstChild("Music")
 			local throwSfx = if musicFolder then musicFolder:FindFirstChild("ThrowSequence") else nil
@@ -665,9 +900,76 @@ function RollController.Init(rootGui: ScreenGui)
 				throwSfx:Play()
 			end
 
-			local trailCfg = TrailsConfig.Get(res.trailId or ClientState.Data.EquippedTrail)
+			local trailCfg = TrailsConfig.Get(ClientState.Data.EquippedTrail)
 			local activeZone = AreasConfig.Get(1)
-			eggVisual = spawnZoneEggVisual(activeZone, trailCfg)
+			if not eggVisual or not eggVisual.Parent then
+				eggVisual = spawnZoneEggVisual(activeZone, trailCfg)
+			end
+
+			-- Phase 0: Play exact Throw animation from Throw Food For Animals until Throw release marker
+			local throwStart = os.clock()
+			local releaseTime = ThrowAnimMath.THROW_RELEASE_TIME
+			local animLength = ThrowAnimMath.THROW_LENGTH
+			local nextSmashIdx = 1
+			local smashTimes = ThrowAnimMath.SMASH_TIMES
+			local aimCamPos = session.standPos + Vector3.new(1.8, 2.4, 8.2)
+			local aimLookAt = session.standPos + Vector3.new(-0.4, 0.2, -32)
+
+			animSteppedConn = RunService.Stepped:Connect(function()
+				if not charRestored then
+					applyCharacterThrowPose(session.rig, math.min(os.clock() - throwStart, animLength))
+				end
+			end)
+
+			while true do
+				local elapsed = os.clock() - throwStart
+				applyCharacterThrowPose(session.rig, math.min(elapsed, animLength))
+
+				while nextSmashIdx <= #smashTimes and elapsed >= smashTimes[nextSmashIdx] do
+					nextSmashIdx += 1
+					emitBurst(session.standPos + Vector3.new(0, -2.5, -1.5), {
+						Texture = "rbxasset://textures/particles/smoke_main.dds",
+						Count = 10,
+						LightEmission = 0,
+						Color = Color3.fromRGB(255, 225, 160),
+						Speed = NumberRange.new(5, 10),
+						Lifetime = NumberRange.new(0.25, 0.5),
+					})
+				end
+
+				local handPos = getHandThrowPosition(session.rig, session.standPos)
+				if eggVisual then
+					setVisualCFrame(eggVisual, CFrame.new(handPos) * CFrame.Angles(-elapsed * 4, 0, 0))
+				end
+				if cam then
+					local kick = math.sin(math.clamp(elapsed / releaseTime, 0, 1) * math.pi) * 0.6
+					cam.CFrame = CFrame.lookAt(aimCamPos + Vector3.new(0, 0, kick), aimLookAt)
+				end
+
+				if elapsed >= releaseTime then
+					break
+				end
+				RunService.RenderStepped:Wait()
+			end
+
+			while not rollDone do
+				RunService.RenderStepped:Wait()
+			end
+
+			local res = rollRes
+			if not res or not res.ok then
+				ClientState.Notify((res and res.error) or "Could not start roll", Color3.fromRGB(255, 95, 95))
+				return
+			end
+
+			trailCfg = TrailsConfig.Get(res.trailId or ClientState.Data.EquippedTrail)
+			local releaseHandPos = getHandThrowPosition(session.rig, session.standPos)
+			emitBurst(releaseHandPos, {
+				Count = 18,
+				Color = activeZone.Color,
+				Speed = NumberRange.new(8, 16),
+				Lifetime = NumberRange.new(0.25, 0.55),
+			})
 
 			local zoneBanner = UIStyle.Text({
 				Parent = rootGui,
@@ -692,6 +994,15 @@ function RollController.Init(rootGui: ScreenGui)
 			local startTime = os.clock()
 			while not skipRequested do
 				local elapsed = os.clock() - startTime
+				local animElapsed = releaseTime + elapsed
+				if not charRestored then
+					if animElapsed <= animLength then
+						applyCharacterThrowPose(session.rig, animElapsed)
+					else
+						ensureCharRestored()
+					end
+				end
+
 				local alpha = math.clamp(elapsed / duration, 0, 1)
 				local exactIdx = 1 + alpha * (#traj - 1)
 				local i0 = math.floor(exactIdx)
@@ -700,6 +1011,9 @@ function RollController.Init(rootGui: ScreenGui)
 				local p0 = traj[i0]
 				local p1 = traj[i1]
 				local pos = p0.pos:Lerp(p1.pos, frac)
+				if elapsed < 0.1 then
+					pos = releaseHandPos:Lerp(pos, math.clamp(elapsed / 0.1, 0, 1))
+				end
 				local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
 				local dist = if p0.dist and p1.dist then (p0.dist + (p1.dist - p0.dist) * frac) else (res.targetDistance * alpha)
 
@@ -725,14 +1039,22 @@ function RollController.Init(rootGui: ScreenGui)
 					setVisualCFrame(eggVisual, CFrame.new(pos) * CFrame.Angles(-rot, 0, 0))
 				end
 				if cam then
-					local camPos = pos + Vector3.new(14, 10, 20)
-					cam.CFrame = CFrame.lookAt(camPos, pos + Vector3.new(0, 0, -12))
+					local targetCamCf = CFrame.lookAt(pos + Vector3.new(14, 10, 20), pos + Vector3.new(0, 0, -12))
+					local camBlend = math.clamp(elapsed / 0.28, 0, 1)
+					if camBlend < 1 then
+						local startFollowCf = CFrame.lookAt(aimCamPos, aimLookAt)
+						cam.CFrame = startFollowCf:Lerp(targetCamCf, camBlend)
+					else
+						cam.CFrame = targetCamCf
+					end
 				end
 				if alpha >= 1 then
 					break
 				end
 				RunService.RenderStepped:Wait()
 			end
+
+			ensureCharRestored()
 
 			if zoneBanner.Parent then
 				zoneBanner:Destroy()
@@ -1239,31 +1561,162 @@ function RollController.Init(rootGui: ScreenGui)
 		if hatchPetVisual then
 			hatchPetVisual:Destroy()
 		end
+		ensureCharRestored()
 		if cam then
 			cam.CameraType = prevCamType
 			cam.FieldOfView = prevFov
 		end
 		ClientState.SetHudVisible(true)
+		requiresExitFromStrip = true
+		stripCooldownUntil = os.clock() + 0.8
 		isRolling = false
 	end
 
-	rollBtn.MouseButton1Click:Connect(executeRoll)
+	local function beginAimSession(stripPart: BasePart)
+		if isRolling or isAiming then
+			return
+		end
+		local localPlayer = Players.LocalPlayer
+		local char = if localPlayer then localPlayer.Character else nil
+		if not char then
+			return
+		end
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not humanoid or humanoid.Health <= 0 then
+			return
+		end
+
+		isAiming = true
+		ClientState.SetHudVisible(false)
+
+		local animateScript = char:FindFirstChild("Animate") :: LocalScript?
+		local prevAnimateDisabled = if animateScript and animateScript:IsA("LocalScript") then animateScript.Disabled else false
+		if animateScript and animateScript:IsA("LocalScript") then
+			animateScript.Disabled = true
+		end
+		local animator = humanoid:FindFirstChildOfClass("Animator")
+		if animator then
+			for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+				track:Stop(0)
+			end
+		end
+
+		local prevAnchored = hrp.Anchored
+		local prevAutoRotate = humanoid.AutoRotate
+		local prevPlatformStand = humanoid.PlatformStand
+		local prevWalkSpeed = humanoid.WalkSpeed
+		hrp.Anchored = true
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		humanoid.AutoRotate = false
+		humanoid.PlatformStand = true
+		humanoid.WalkSpeed = 0
+
+		local halfX = math.max(4, stripPart.Size.X * 0.5 - 6)
+		local clampedX = math.clamp(hrp.Position.X, -halfX, halfX)
+		local standY = stripPart.Position.Y + stripPart.Size.Y * 0.5 + 3.0
+		local standPos = Vector3.new(clampedX, standY, stripPart.Position.Z)
+		local exitPos = Vector3.new(clampedX, standY + 0.5, stripPart.Position.Z + stripPart.Size.Z * 0.5 + 6.0)
+		hrp.CFrame = CFrame.lookAt(standPos, standPos + Vector3.new(0, 0, -1))
+
+		local rig = getCharRig(char)
+		local trailCfg = TrailsConfig.Get(ClientState.Data.EquippedTrail)
+		local previewEgg = spawnZoneEggVisual(AreasConfig.Get(1), trailCfg)
+		setVisualCFrame(previewEgg, CFrame.new(getHandThrowPosition(rig, standPos)))
+
+		local cam = Workspace.CurrentCamera
+		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
+		local prevFov = if cam then cam.FieldOfView else 70
+		if cam then
+			cam.CameraType = Enum.CameraType.Scriptable
+			cam.CFrame = CFrame.lookAt(
+				standPos + Vector3.new(1.8, 2.4, 8.2),
+				standPos + Vector3.new(-0.4, 0.2, -32)
+			)
+		end
+
+		local session: AimSession = {
+			char = char,
+			rig = rig,
+			hrp = hrp,
+			humanoid = humanoid,
+			animateScript = if animateScript and animateScript:IsA("LocalScript") then animateScript else nil,
+			prevAnimateDisabled = prevAnimateDisabled,
+			prevAnchored = prevAnchored,
+			prevAutoRotate = prevAutoRotate,
+			prevPlatformStand = prevPlatformStand,
+			prevWalkSpeed = prevWalkSpeed,
+			prevCamType = prevCamType,
+			prevFov = prevFov,
+			standPos = standPos,
+			exitPos = exitPos,
+			previewEgg = previewEgg,
+			aimInputConn = nil,
+			diedConn = nil,
+		}
+		activeAim = session
+		session.diedConn = humanoid.Died:Connect(cancelAimSession)
+
+		meterStartTime = os.clock()
+		meterVal = 0
+		sliderPill.Position = UDim2.fromScale(0.5, 0.93)
+		meterPowerLbl.Text = "+0"
+		tapCatcher.Visible = true
+		meterFrame.Visible = true
+		cancelBtn.Visible = true
+
+		session.aimInputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if not isAiming then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace then
+				cancelAimSession()
+				return
+			end
+			if gameProcessed then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return then
+				executeRoll()
+			end
+		end)
+	end
+
+	tapCatcher.MouseButton1Down:Connect(executeRoll)
 
 	task.spawn(function()
 		local ramp = Workspace:WaitForChild("LaunchRamp", 10)
-		if ramp then
-			local prompt = ramp:FindFirstChildWhichIsA("ProximityPrompt", true)
-			if prompt then
-				prompt.Triggered:Connect(function()
-					if isRolling then
-						return
-					end
-					meterStartTime = os.clock()
-					meterActive = true
-					meterFrame.Visible = true
-				end)
-			end
+		local strip = if ramp then (ramp:FindFirstChild("RollStrip") or ramp:FindFirstChild("LaunchPad")) else nil
+		if not strip or not strip:IsA("BasePart") then
+			return
 		end
+		local halfX = strip.Size.X * 0.5
+		local halfZ = strip.Size.Z * 0.5
+
+		RunService.Heartbeat:Connect(function()
+			if isRolling or isAiming then
+				return
+			end
+			local localPlayer = Players.LocalPlayer
+			local char = if localPlayer then localPlayer.Character else nil
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if not hrp then
+				return
+			end
+			local rel = strip.CFrame:PointToObjectSpace(hrp.Position)
+			local onStrip = math.abs(rel.X) <= halfX - 0.5
+				and math.abs(rel.Z) <= halfZ - 0.5
+				and rel.Y >= -2.5
+				and rel.Y <= 12.0
+			if not onStrip then
+				requiresExitFromStrip = false
+				return
+			end
+			if not requiresExitFromStrip and os.clock() >= stripCooldownUntil then
+				beginAimSession(strip)
+			end
+		end)
 	end)
 end
 
