@@ -742,6 +742,33 @@ local function makeMockPlot(idx: number)
 		end,
 	}
 	local padsFolderMock: any = { Name = "Pads", GetChildren = function() return {} end }
+	local avatarImage = { Name = "AvatarImage", Image = "" }
+	local avatarFrame = {
+		Name = "AvatarFrame",
+		FindFirstChild = function(_, n: string)
+			if n == "AvatarImage" then return avatarImage end
+			return nil
+		end,
+	}
+	local ownerNameLbl = makeMockLabel("OwnerName")
+	local plotIncomeLbl = makeMockLabel("PlotIncome")
+	local ownerBillboard: any = {
+		Name = "PlotOwnerBillboard",
+		Enabled = true,
+		FindFirstChild = function(_, n: string)
+			if n == "AvatarFrame" then return avatarFrame end
+			if n == "OwnerName" then return ownerNameLbl end
+			if n == "PlotIncome" then return plotIncomeLbl end
+			return nil
+		end,
+	}
+	local ownerBillboardAnchor: any = {
+		Name = "OwnerBillboardAnchor",
+		FindFirstChild = function(_, n: string)
+			if n == "PlotOwnerBillboard" then return ownerBillboard end
+			return nil
+		end,
+	}
 	local plot: any = {
 		Name = "Plot_" .. tostring(idx),
 		_attrs = attrs,
@@ -753,12 +780,17 @@ local function makeMockPlot(idx: number)
 		_bbXp = bbXp,
 		_standModelChildren = standModelChildren,
 		_visualLines = { line1, line2 },
+		_ownerBillboard = ownerBillboard,
+		_avatarImage = avatarImage,
+		_ownerNameLbl = ownerNameLbl,
+		_plotIncomeLbl = plotIncomeLbl,
 		SetAttribute = function(_, k: string, v: any) attrs[k] = v end,
 		GetAttribute = function(_, k: string) return attrs[k] end,
 		FindFirstChild = function(_, n: string)
 			if n == "Pads" then return padsFolderMock end
 			if n == "PlotUpgradeSign" then return signModel end
 			if n == "TrainingArea" then return trainArea end
+			if n == "OwnerBillboardAnchor" then return ownerBillboardAnchor end
 			return nil
 		end,
 	}
@@ -864,6 +896,7 @@ local standPlotSvc = Runner.loadLuau("src/ServerScriptService/PlotService.luau",
 	},
 })
 standPlotSvc.Init(standPDS)
+Runner.assertEq(standPlot1._ownerBillboard.Enabled, false, "Init disables PlotOwnerBillboard on unowned plots")
 Runner.assertEq(#standPlot1._standModelChildren, 0, "Init clears StandModel on unowned plots")
 Runner.assertEq(standPlot1._visualLines[1].Transparency, 1, "Init hides TrainingSpot.Visual Line 1 on unowned plots")
 Runner.assertEq(standPlot1._visualLines[2].Transparency, 1, "Init hides TrainingSpot.Visual Line 2 on unowned plots")
@@ -942,5 +975,167 @@ Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "ReleasePlot resets OwnedBar to 1
 Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "ReleasePlot resets FenceLevel to 0")
 
 pullUpStandsFolder._children = {}
+
+-- Task 4: RollService Lucky Throws, stats, SetOnRollFinished, and oneIn
+local rollStatsPlr = { UserId = 1201, Name = "LuckyRoller", DisplayName = "Lucky Roller" }
+local rollStatsData = PlayerDataService.LoadPlayer(rollStatsPlr)
+rollStatsData.LuckyThrows = { x10 = 1, x50 = 1 }
+
+local rollFinishedCalls: { { player: any, pet: any } } = {}
+RollService.SetOnRollFinished(function(p: any, pet: any)
+	table.insert(rollFinishedCalls, { player = p, pet = pet })
+end)
+
+local r50 = RollService.StartRoll(rollStatsPlr, 0.9)
+Runner.assertEq(r50.ok, true, "Lucky throw x50 roll starts")
+Runner.assertEq(r50.luckyThrowTier, "x50", "StartRoll consumes x50 LuckyThrow before x10")
+Runner.assertEq(rollStatsData.LuckyThrows.x50, 0, "LuckyThrows.x50 decremented to 0")
+Runner.assertEq(rollStatsData.LuckyThrows.x10, 1, "LuckyThrows.x10 preserved when x50 consumed")
+Runner.assertTrue(typeof(r50.pet.oneIn) == "number" and r50.pet.oneIn >= 1, "petRecord includes oneIn >= 1")
+local f50 = RollService.FinishRoll(rollStatsPlr, r50.rollId)
+Runner.assertEq(f50.ok, true, "Lucky throw x50 roll finishes")
+realTask.wait(0.05)
+Runner.assertEq(#rollFinishedCalls, 1, "SetOnRollFinished callback invoked after FinishRoll")
+Runner.assertEq(rollFinishedCalls[1].player, rollStatsPlr, "SetOnRollFinished receives player")
+Runner.assertEq(rollFinishedCalls[1].pet.uid, r50.pet.uid, "SetOnRollFinished receives pet record")
+Runner.assertEq(rollStatsData.TotalEggsRolled, 1, "TotalEggsRolled incremented to 1")
+Runner.assertEq(rollStatsData.DiscoveredPets[r50.pet.petId], true, "DiscoveredPets marks rolled petId")
+Runner.assertEq(rollStatsData.BestLuckOneIn, r50.pet.oneIn, "BestLuckOneIn updated to rolled oneIn")
+Runner.assertEq(rollStatsData.BestLuckPetName, r50.pet.name, "BestLuckPetName updated to rolled pet name")
+
+local r10 = RollService.StartRoll(rollStatsPlr, 0.8)
+Runner.assertEq(r10.ok, true, "Lucky throw x10 roll starts")
+Runner.assertEq(r10.luckyThrowTier, "x10", "StartRoll consumes x10 LuckyThrow next")
+Runner.assertEq(rollStatsData.LuckyThrows.x10, 0, "LuckyThrows.x10 decremented to 0")
+local f10 = RollService.FinishRoll(rollStatsPlr, r10.rollId)
+Runner.assertEq(f10.ok, true, "Lucky throw x10 roll finishes")
+Runner.assertEq(rollStatsData.TotalEggsRolled, 2, "TotalEggsRolled incremented to 2")
+Runner.assertEq(rollStatsData.DiscoveredPets[r10.pet.petId], true, "DiscoveredPets marks second rolled petId")
+
+-- Verify BestLuckOneIn does not regress on lower oneIn roll
+rollStatsData.BestLuckOneIn = 1000000
+rollStatsData.BestLuckPetName = "MythicLegend"
+local rNormal = RollService.StartRoll(rollStatsPlr, 0.5)
+Runner.assertEq(rNormal.ok, true, "Normal roll without LuckyThrows starts")
+Runner.assertEq(rNormal.luckyThrowTier, nil, "luckyThrowTier is nil when no LuckyThrows left")
+Runner.assertEq(RollService.FinishRoll(rollStatsPlr, rNormal.rollId).ok, true, "Normal roll finishes")
+Runner.assertEq(rollStatsData.TotalEggsRolled, 3, "TotalEggsRolled incremented to 3")
+if (rNormal.pet.oneIn or 1) < 1000000 then
+	Runner.assertEq(rollStatsData.BestLuckOneIn, 1000000, "BestLuckOneIn preserves higher record")
+	Runner.assertEq(rollStatsData.BestLuckPetName, "MythicLegend", "BestLuckPetName preserves higher record")
+end
+RollService.SetOnRollFinished(nil)
+PlayerDataService.UnloadPlayer(rollStatsPlr)
+
+-- Task 4: PlotService ComputeBasePlotIncomePerSec, ComputePlotIncomePerSec, SellPet boost, ApplyOfflineEarnings, PlotOwnerBillboard
+local boostPlotPlr = {
+	UserId = 1202,
+	Name = "BoostPlotter",
+	DisplayName = "Boost Plotter",
+	GetAttribute = function(_, attr: string)
+		if attr == "GamepassCashMult" then return 1 end
+		return nil
+	end,
+}
+local boostPlotData = standPDS.LoadPlayer(boostPlotPlr)
+boostPlotData.PetInventory["pet-b1"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 10 }
+boostPlotData.PetInventory["pet-b2"] = { petId = "Bear", name = "Bear", rarity = "Rare", mutation = "Gold", finalIncome = 5 }
+
+Runner.assertEq(standPlotSvc.AssignPlot(boostPlotPlr), 1, "Assigned Plot_1 to boostPlotPlr")
+Runner.assertEq(standPlot1._ownerBillboard.Enabled, true, "AssignPlot enables PlotOwnerBillboard")
+Runner.assertEq(standPlot1._ownerNameLbl.Text, "Boost Plotter", "AssignPlot sets OwnerName to DisplayName")
+Runner.assertEq(standPlot1._avatarImage.Image, "rbxthumb://type=AvatarHeadShot&id=1202&w=150&h=150", "AssignPlot sets AvatarImage headshot URL")
+Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$0/s", "AssignPlot sets initial PlotIncome to $0/s")
+
+Runner.assertEq(standPlotSvc.PlacePet(boostPlotPlr, "pet-b1", 1).ok, true, "Placed pet-b1 on Pad_1")
+Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$10/s", "PlacePet updates PlotOwnerBillboard PlotIncome to $10/s")
+
+local nowFixed = 10000
+boostPlotData.ActiveBoosts = {
+	LuckMult = 1,
+	LuckExpiresAt = 0,
+	MoneyMult = 2,
+	MoneyExpiresAt = nowFixed + 300,
+	XpMult = 1,
+	XpExpiresAt = 0,
+}
+Runner.assertEq(standPlotSvc.ComputeBasePlotIncomePerSec(boostPlotPlr, boostPlotData), 10, "ComputeBasePlotIncomePerSec ignores timed 2x Money")
+Runner.assertEq(standPlotSvc.ComputePlotIncomePerSec(boostPlotPlr, boostPlotData, nowFixed), 20, "ComputePlotIncomePerSec applies active timed 2x Money")
+Runner.assertEq(standPlotSvc.ComputePlotIncomePerSec(boostPlotPlr, boostPlotData, nowFixed + 400), 10, "ComputePlotIncomePerSec drops back to base after expiry")
+
+-- Live timed 2x Money boost in TickIncome updates PlotOwnerBillboard on activation and expiry
+local realNow = os.time()
+boostPlotData.ActiveBoosts.MoneyMult = 2
+boostPlotData.ActiveBoosts.MoneyExpiresAt = realNow + 120
+local moneyBoostStart = boostPlotData.Money
+standPlotSvc.TickIncome(1.0)
+Runner.assertEq(boostPlotData.Money, moneyBoostStart + 20, "TickIncome applies active 2x Money boost ($20/s)")
+Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$20/s", "TickIncome updates PlotOwnerBillboard to $20/s when boost active")
+
+boostPlotData.ActiveBoosts.MoneyExpiresAt = realNow - 10
+local moneyExpiredStart = boostPlotData.Money
+standPlotSvc.TickIncome(1.0)
+Runner.assertEq(boostPlotData.Money, moneyExpiredStart + 10, "TickIncome drops to $10/s when timed 2x Money expires")
+Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$10/s", "TickIncome updates PlotOwnerBillboard back to $10/s when boost expires")
+
+-- SellPet boosted payout (with active 2x Money boost)
+boostPlotData.ActiveBoosts.MoneyExpiresAt = os.time() + 120
+local sellBoostStart = boostPlotData.Money
+local sellBoostRes = standPlotSvc.SellPet(boostPlotPlr, "pet-b2") -- finalIncome 5 * 20 * 2 = 200
+Runner.assertEq(sellBoostRes.ok, true, "SellPet succeeds with active 2x Money boost")
+Runner.assertEq(sellBoostRes.earned, 200, "SellPet returns 2x boosted earned value (200)")
+Runner.assertEq(boostPlotData.Money, sellBoostStart + 200, "SellPet credits 2x boosted Money")
+
+-- ApplyOfflineEarnings (<60s ignored, normal ignores timed 2x Money, capped at 8h = 28800s, respects gamepass)
+boostPlotData.LastLogoutTime = 0
+local offZero = standPlotSvc.ApplyOfflineEarnings(boostPlotPlr, 50000)
+Runner.assertEq(offZero.amount, 0, "ApplyOfflineEarnings returns 0 when LastLogoutTime == 0")
+Runner.assertEq(offZero.seconds, 0, "ApplyOfflineEarnings returns 0 seconds when LastLogoutTime == 0")
+
+boostPlotData.LastLogoutTime = 50000
+local offShort = standPlotSvc.ApplyOfflineEarnings(boostPlotPlr, 50059)
+Runner.assertEq(offShort.amount, 0, "ApplyOfflineEarnings ignores < 60s elapsed")
+Runner.assertEq(offShort.seconds, 0, "ApplyOfflineEarnings returns 0 seconds when < 60s")
+
+-- Active timed 2x Money MUST be ignored by ApplyOfflineEarnings
+boostPlotData.ActiveBoosts.MoneyMult = 2
+boostPlotData.ActiveBoosts.MoneyExpiresAt = 60000
+local offBeforeNorm = boostPlotData.Money
+local offNorm = standPlotSvc.ApplyOfflineEarnings(boostPlotPlr, 50120)
+Runner.assertEq(offNorm.seconds, 120, "ApplyOfflineEarnings reports 120s elapsed")
+Runner.assertEq(offNorm.amount, 1200, "ApplyOfflineEarnings uses base income (ignores timed 2x Money): 10 * 120")
+Runner.assertEq(boostPlotData.Money, offBeforeNorm + 1200, "ApplyOfflineEarnings credits Money")
+
+-- Cap at 8 hours (28800s)
+local offBeforeCap = boostPlotData.Money
+local offCap = standPlotSvc.ApplyOfflineEarnings(boostPlotPlr, 50000 + 12 * 3600)
+Runner.assertEq(offCap.seconds, 28800, "ApplyOfflineEarnings caps elapsed at 8h (28800s)")
+Runner.assertEq(offCap.amount, 288000, "ApplyOfflineEarnings caps amount at 10 * 28800")
+Runner.assertEq(boostPlotData.Money, offBeforeCap + 288000, "ApplyOfflineEarnings credits capped Money")
+
+-- Respects permanent GamepassCashMult
+local gpPlotPlr = {
+	UserId = 1203,
+	Name = "GpPlotter",
+	GetAttribute = function(_, attr: string)
+		if attr == "GamepassCashMult" then return 2 end
+		return nil
+	end,
+}
+local gpData = standPDS.LoadPlayer(gpPlotPlr)
+gpData.PetInventory["pet-gp"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 10 }
+gpData.PlacedPets["1"] = "pet-gp"
+gpData.LastLogoutTime = 10000
+local gpMoneyBefore = gpData.Money
+local offGp = standPlotSvc.ApplyOfflineEarnings(gpPlotPlr, 10100)
+Runner.assertEq(offGp.seconds, 100, "ApplyOfflineEarnings gamepass test reports 100s")
+Runner.assertEq(offGp.amount, 2000, "ApplyOfflineEarnings multiplies base income by GamepassCashMult (10 * 2 * 100)")
+Runner.assertEq(gpData.Money, gpMoneyBefore + 2000, "ApplyOfflineEarnings credits gamepass-boosted Money")
+standPDS.UnloadPlayer(gpPlotPlr)
+
+-- ReleasePlot disables PlotOwnerBillboard
+standPlotSvc.ReleasePlot(boostPlotPlr)
+Runner.assertEq(standPlot1._ownerBillboard.Enabled, false, "ReleasePlot disables PlotOwnerBillboard")
+standPDS.UnloadPlayer(boostPlotPlr)
 
 print("ALL ROLL AND PLOT TESTS PASSED")

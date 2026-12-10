@@ -14,9 +14,14 @@ local RollService = {}
 local playerData: any = nil
 local activeRolls: { [number]: { rollId: string, petRecord: any, timeoutThread: thread? } } = {}
 local rng = Random.new()
+local onRollFinished: ((Player, any) -> ())? = nil
 
 function RollService.Init(dataService: any)
 	playerData = dataService
+end
+
+function RollService.SetOnRollFinished(fn: ((Player, any) -> ())?)
+	onRollFinished = fn
 end
 
 local function finalizeRoll(player: Player, rollId: string)
@@ -37,7 +42,20 @@ local function finalizeRoll(player: Player, rollId: string)
 	end
 	local pet = pending.petRecord
 	data.PetInventory[pet.uid] = pet
+	if typeof(data.DiscoveredPets) ~= "table" then
+		data.DiscoveredPets = {}
+	end
+	data.DiscoveredPets[pet.petId] = true
+	data.TotalEggsRolled = (data.TotalEggsRolled or 0) + 1
+	local oneIn = pet.oneIn or 1
+	if oneIn > (data.BestLuckOneIn or 0) then
+		data.BestLuckOneIn = oneIn
+		data.BestLuckPetName = pet.name or ""
+	end
 	playerData.SyncPlayer(player)
+	if onRollFinished then
+		task.spawn(onRollFinished, player, pet)
+	end
 	return pet
 end
 
@@ -92,7 +110,20 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	local targetDistance = SlopeMath.ComputeTargetDistance(pushPower, clampedMeter, variance)
 	local zone = SlopeMath.GetZoneAtDistance(targetDistance)
 
-	local luckRolls = Boosts.GetLuckRolls(player)
+	local luckyThrowTier: string? = nil
+	local luckyThrowMult = 1
+	if typeof(data.LuckyThrows) == "table" then
+		if (data.LuckyThrows.x50 or 0) > 0 then
+			data.LuckyThrows.x50 -= 1
+			luckyThrowTier = "x50"
+			luckyThrowMult = 50
+		elseif (data.LuckyThrows.x10 or 0) > 0 then
+			data.LuckyThrows.x10 -= 1
+			luckyThrowTier = "x10"
+			luckyThrowMult = 10
+		end
+	end
+	local luckRolls = math.min(250, Boosts.GetLuckRolls(player, data) * luckyThrowMult)
 	local rolled = PetRoll.RollForDistance(targetDistance, luckRolls, rng, data.RecentPets)
 
 	-- Track last 3 hatched models for anti-repeat variation
@@ -124,6 +155,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 		isLuckyCatch = rolled.isLuckyCatch,
 		luckyTier = rolled.luckyTier,
 		luckyScore = rolled.luckyScore,
+		oneIn = rolled.oneIn,
 	}
 
 	local rollId = HttpService:GenerateGUID(false)
@@ -153,6 +185,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 		zoneName = zone.Name,
 		pet = petRecord,
 		trajectory = trajectory,
+		luckyThrowTier = luckyThrowTier,
 	}
 end
 

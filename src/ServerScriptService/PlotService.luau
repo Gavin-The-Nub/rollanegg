@@ -17,6 +17,7 @@ local PlotService = {}
 local playerData: any = nil
 local plotOwners: { [number]: Player? } = {} -- [plotIndex] = Player
 local playerPlots: { [number]: number } = {} -- [userId] = plotIndex
+local lastDisplayedIncome: { [number]: number } = {} -- [plotIndex] = last rendered $/s
 
 local function applyMutationVisuals(model: Model, mutation: string, mutCfg: any)
 	if mutation == "None" then
@@ -284,6 +285,66 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	setTrainingSpotVisualVisible(trainingArea, true)
 end
 
+local function refreshOwnerBillboard(plotModel: Instance, player: Player?, data: any?, perSecOverride: number?)
+	local anchor = plotModel:FindFirstChild("OwnerBillboardAnchor")
+	if not anchor or typeof((anchor :: any).FindFirstChild) ~= "function" then
+		return
+	end
+	local bb = anchor:FindFirstChild("PlotOwnerBillboard") :: any
+	if not bb then
+		return
+	end
+	if not player then
+		bb.Enabled = false
+		return
+	end
+	bb.Enabled = true
+	if typeof(bb.FindFirstChild) ~= "function" then
+		return
+	end
+	local avatarFrame = bb:FindFirstChild("AvatarFrame")
+	local avatarImg = if avatarFrame and typeof((avatarFrame :: any).FindFirstChild) == "function"
+		then avatarFrame:FindFirstChild("AvatarImage")
+		else nil
+	if avatarImg then
+		(avatarImg :: any).Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"):format(player.UserId)
+	end
+	local ownerName = bb:FindFirstChild("OwnerName")
+	if ownerName then
+		(ownerName :: any).Text = (player :: any).DisplayName or player.Name
+	end
+	local plotIncome = bb:FindFirstChild("PlotIncome")
+	if plotIncome then
+		local perSec = if perSecOverride ~= nil
+			then perSecOverride
+			elseif data then PlotService.ComputePlotIncomePerSec(player, data)
+			else 0
+		;(plotIncome :: any).Text = "$" .. NumberFormat.Format(perSec) .. "/s"
+	end
+end
+
+function PlotService.ComputeBasePlotIncomePerSec(_player: Player?, data: any): number
+	if typeof(data) ~= "table" or typeof(data.PlacedPets) ~= "table" or typeof(data.PetInventory) ~= "table" then
+		return 0
+	end
+	local perSec = 0
+	for _, uid in pairs(data.PlacedPets) do
+		local pet = data.PetInventory[uid]
+		if pet then
+			perSec += pet.finalIncome or 0
+		end
+	end
+	return perSec
+end
+
+function PlotService.ComputePlotIncomePerSec(player: Player?, data: any, nowEpoch: number?): number
+	local base = PlotService.ComputeBasePlotIncomePerSec(player, data)
+	if base <= 0 then
+		return 0
+	end
+	return base * Boosts.GetPlayerCashMultiplier(player, data, nowEpoch)
+end
+
 function PlotService.Init(dataService: any)
 	playerData = dataService
 	local plotsFolder = Workspace:FindFirstChild("Plots")
@@ -291,8 +352,10 @@ function PlotService.Init(dataService: any)
 		for _, plotModel in ipairs(plotsFolder:GetChildren()) do
 			local idx = tonumber(string.match(plotModel.Name, "^Plot_(%d+)$"))
 			if idx and plotOwners[idx] == nil then
+				lastDisplayedIncome[idx] = nil
 				setPlotAttributes(plotModel, 0, 1, 0)
 				refreshStandModel(plotModel, nil)
+				refreshOwnerBillboard(plotModel, nil, nil)
 			end
 		end
 	end
@@ -355,9 +418,15 @@ local function refreshPlotVisuals(player: Player)
 		return
 	end
 
+	local perSec = PlotService.ComputePlotIncomePerSec(player, data)
 	setPlotAttributes(plotModel, player.UserId, data.OwnedBar or 1, data.FenceLevel or 0)
 	refreshStandModel(plotModel, data.OwnedBar or 1)
 	refreshUpgradeDisplays(plotModel, data)
+	refreshOwnerBillboard(plotModel, player, data, perSec)
+	local plotIdx = playerPlots[player.UserId]
+	if plotIdx then
+		lastDisplayedIncome[plotIdx] = perSec
+	end
 
 	local maxSlots = FenceConfig.SlotsFor(data.FenceLevel or 0)
 	local padsFolder = plotModel:FindFirstChild("Pads")
@@ -413,6 +482,7 @@ function PlotService.ReleasePlot(player: Player)
 	if idx then
 		plotOwners[idx] = nil
 		playerPlots[player.UserId] = nil
+		lastDisplayedIncome[idx] = nil
 		local plotsFolder = Workspace:FindFirstChild("Plots")
 		local plotModel = if plotsFolder then plotsFolder:FindFirstChild("Plot_" .. tostring(idx)) else nil
 		if plotModel then
@@ -428,6 +498,7 @@ function PlotService.ReleasePlot(player: Player)
 			end
 			setPlotAttributes(plotModel, 0, 1, 0)
 			refreshStandModel(plotModel, nil)
+			refreshOwnerBillboard(plotModel, nil, nil)
 		end
 	end
 end
@@ -502,7 +573,8 @@ function PlotService.SellPet(player: Player, petUid: any)
 			data.PlacedPets[k] = nil
 		end
 	end
-	local sellValue = getPetSellValue(pet)
+	local cashMult = Boosts.GetPlayerCashMultiplier(player, data)
+	local sellValue = math.floor(getPetSellValue(pet) * cashMult)
 	data.PetInventory[petUid] = nil
 	data.Money += sellValue
 	refreshPlotVisuals(player)
@@ -519,12 +591,13 @@ function PlotService.SellAllBackpack(player: Player)
 	for _, uid in pairs(data.PlacedPets or {}) do
 		placedByUid[uid] = true
 	end
+	local cashMult = Boosts.GetPlayerCashMultiplier(player, data)
 	local toSell: { string } = {}
 	local totalEarned = 0
 	for uid, pet in pairs(data.PetInventory or {}) do
 		if not placedByUid[uid] then
 			table.insert(toSell, uid)
-			totalEarned += getPetSellValue(pet)
+			totalEarned += math.floor(getPetSellValue(pet) * cashMult)
 		end
 	end
 	if #toSell == 0 then
@@ -564,25 +637,54 @@ function PlotService.TickIncome(dt: number)
 	if typeof(dt) ~= "number" or dt ~= dt or math.abs(dt) == math.huge or dt <= 0 or not playerData then
 		return
 	end
-	for _, player in pairs(plotOwners) do
+	local now = os.time()
+	for plotIdx, player in pairs(plotOwners) do
 		if player then
 			local data = playerData.GetData(player)
 			if data then
-				local perSec = 0
-				for _, uid in pairs(data.PlacedPets) do
-					local pet = data.PetInventory[uid]
-					if pet then
-						perSec += pet.finalIncome or 0
-					end
-				end
-				if perSec > 0 then
-					local cashMult = Boosts.GetGamepassCashMultiplier(player)
-					data.PendingPlotCash = (data.PendingPlotCash or 0) + perSec * cashMult * dt
+				local effectivePerSec = PlotService.ComputePlotIncomePerSec(player, data, now)
+				if effectivePerSec > 0 then
+					data.PendingPlotCash = (data.PendingPlotCash or 0) + effectivePerSec * dt
 				end
 				flushPendingPlotCash(data)
+				if lastDisplayedIncome[plotIdx] ~= effectivePerSec then
+					lastDisplayedIncome[plotIdx] = effectivePerSec
+					local plotsFolder = Workspace:FindFirstChild("Plots")
+					local plotModel = if plotsFolder then plotsFolder:FindFirstChild("Plot_" .. tostring(plotIdx)) else nil
+					if plotModel then
+						refreshOwnerBillboard(plotModel, player, data, effectivePerSec)
+					end
+				end
 			end
 		end
 	end
+end
+
+function PlotService.ApplyOfflineEarnings(player: Player, nowEpoch: number?): { amount: number, seconds: number }
+	local data = if player and playerData then playerData.GetData(player) else nil
+	if not data then
+		return { amount = 0, seconds = 0 }
+	end
+	local lastLogout = data.LastLogoutTime or 0
+	if lastLogout <= 0 then
+		return { amount = 0, seconds = 0 }
+	end
+	local now = nowEpoch or os.time()
+	local maxSec = GameConfig.OfflineEarningsMaxSeconds or (8 * 3600)
+	local elapsed = math.clamp(now - lastLogout, 0, maxSec)
+	if elapsed < 60 then
+		return { amount = 0, seconds = 0 }
+	end
+	local basePerSec = PlotService.ComputeBasePlotIncomePerSec(player, data)
+	if basePerSec <= 0 then
+		return { amount = 0, seconds = 0 }
+	end
+	local earned = math.floor(basePerSec * Boosts.GetGamepassCashMultiplier(player) * elapsed)
+	if earned <= 0 then
+		return { amount = 0, seconds = 0 }
+	end
+	data.Money = (data.Money or 0) + earned
+	return { amount = earned, seconds = elapsed }
 end
 
 function PlotService.RefreshPlayer(player: Player)
