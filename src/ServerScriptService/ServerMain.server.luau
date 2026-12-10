@@ -72,6 +72,19 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local DEFAULT_RF_COOLDOWN = 0.15
 local remoteCooldowns: { [number]: { [string]: number } } = {}
 
+local function getOrCreateRE(name: string): RemoteEvent
+	local re: any = if typeof((Remotes :: any).FindFirstChild) == "function"
+		then (Remotes :: any):FindFirstChild(name)
+		else Remotes:WaitForChild(name)
+	if not re then
+		local created = Instance.new("RemoteEvent")
+		created.Name = name
+		created.Parent = Remotes
+		re = created
+	end
+	return re :: RemoteEvent
+end
+
 local function bindRF(name: string, fn: (Player, ...any) -> any, cooldownSec: number?)
 	local cooldown = if cooldownSec ~= nil then cooldownSec else DEFAULT_RF_COOLDOWN
 	local rf: any = if typeof((Remotes :: any).FindFirstChild) == "function"
@@ -114,7 +127,7 @@ bindRF("Train_Rep", function(player)
 	return TrainingService.TrainRep(player)
 end, 0)
 
-local trainingBonusEvent = Remotes:WaitForChild("Training_Bonus") :: RemoteEvent
+local trainingBonusEvent = getOrCreateRE("Training_Bonus")
 TrainingService.SetBonusEmitter(function(player: Player, bonusId: number, expiresAt: number)
 	trainingBonusEvent:FireClient(player, bonusId, expiresAt)
 end)
@@ -199,7 +212,7 @@ bindRF("Plot_UpgradeStand", function(player)
 	return res
 end)
 
-local trainSetStateEvent = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
+local trainSetStateEvent = getOrCreateRE("Train_SetState")
 trainSetStateEvent.OnServerEvent:Connect(function(player: Player, active: any)
 	if not player or not player:IsDescendantOf(game) then
 		return

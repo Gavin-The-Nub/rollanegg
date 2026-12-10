@@ -19,10 +19,10 @@ local PullUpAnimMath = require(Shared:WaitForChild("PullUpAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
-local TrainRep = Remotes:WaitForChild("Train_Rep") :: RemoteFunction
-local TrainSetState = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
-local TrainingBonus = Remotes:WaitForChild("Training_Bonus") :: RemoteEvent
-local TrainingTapBonus = Remotes:WaitForChild("Training_TapBonus") :: RemoteFunction
+local TrainRep: RemoteFunction
+local TrainSetState: RemoteEvent
+local TrainingBonus: RemoteEvent
+local TrainingTapBonus: RemoteFunction
 
 local TrainingController = {}
 local isTraining = false
@@ -30,7 +30,7 @@ local TAP_BONUS_COLOR = (GameConfig.Training and GameConfig.Training.TapBonus an
 local TAP_BONUS_LIGHT = Color3.fromRGB(236, 190, 255)
 
 type CharRig = {
-	motorsByPart: { [string]: Motor6D },
+	motorsByPart: { [string]: any },
 	isR15: boolean,
 	hrp: BasePart?,
 	leftHand: BasePart?,
@@ -80,10 +80,12 @@ local function getCharRig(char: Model): CharRig
 	if cached then
 		return cached
 	end
-	local motorsByPart: { [string]: Motor6D } = {}
+	local motorsByPart: { [string]: any } = {}
 	for _, desc in ipairs(char:GetDescendants()) do
 		if desc:IsA("Motor6D") and desc.Part1 then
 			motorsByPart[desc.Part1.Name] = desc
+		elseif desc:IsA("AnimationConstraint") and desc.Attachment1 and desc.Attachment1.Parent then
+			motorsByPart[desc.Attachment1.Parent.Name] = desc
 		end
 	end
 	local leftHand = char:FindFirstChild("LeftHand") :: BasePart?
@@ -95,14 +97,16 @@ local function getCharRig(char: Model): CharRig
 		leftHand = leftHand,
 		rightHand = rightHand,
 	}
-	rigCache[char] = rig
+	if next(motorsByPart) ~= nil then
+		rigCache[char] = rig
+	end
 	return rig
 end
 
 local function resetCharMotors(char: Model)
 	for _, desc in ipairs(char:GetDescendants()) do
-		if desc:IsA("Motor6D") then
-			desc.Transform = CFrame.new()
+		if desc:IsA("Motor6D") or desc:IsA("AnimationConstraint") then
+			(desc :: any).Transform = CFrame.new()
 		end
 	end
 end
@@ -110,14 +114,18 @@ end
 local function applyCharacterPullUpPose(char: Model, barPos: Vector3, timePos: number, snapHands: boolean, isRemote: boolean)
 	local rig = getCharRig(char)
 
-	local function withRemoteBarShift(motor: Motor6D, baseTransform: CFrame): CFrame
+	local function withRemoteBarShift(joint: any, baseTransform: CFrame): CFrame
 		if not isRemote or not rig.hrp or not rig.hrp.Parent then
 			return baseTransform
 		end
 		local targetRootPos = barPos - Vector3.new(0, 3.2, 0)
 		local deltaWorld = targetRootPos - rig.hrp.Position
 		if deltaWorld.Magnitude > 0.25 and deltaWorld.Magnitude < 25 then
-			local localShift = (rig.hrp.CFrame * motor.C0):VectorToObjectSpace(deltaWorld)
+			local c0 = if joint:IsA("Motor6D")
+				then joint.C0
+				elseif joint:IsA("AnimationConstraint") and joint.Attachment0 then joint.Attachment0.CFrame
+				else CFrame.new()
+			local localShift = (rig.hrp.CFrame * c0):VectorToObjectSpace(deltaWorld)
 			return CFrame.new(localShift) * baseTransform
 		end
 		return baseTransform
@@ -532,6 +540,10 @@ local function setTapButtonTransparency(btn: ImageButton, alpha: number, tweenIn
 end
 
 function TrainingController.Init(rootGui: ScreenGui)
+	TrainRep = Remotes:WaitForChild("Train_Rep") :: RemoteFunction
+	TrainSetState = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
+	TrainingBonus = Remotes:WaitForChild("Training_Bonus") :: RemoteEvent
+	TrainingTapBonus = Remotes:WaitForChild("Training_TapBonus") :: RemoteFunction
 	local stopBtn = UIStyle.GlossButton({
 		Parent = rootGui,
 		Text = "STOP",
