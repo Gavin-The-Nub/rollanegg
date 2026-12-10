@@ -1494260,12 +1494260,12 @@ local function resetCharMotors(char: Model)
 	end
 end
 
-local function applyCharacterPullUpPose(char: Model, barPos: Vector3, elapsed: number, repInterval: number, snapHands: boolean)
+local function applyCharacterPullUpPose(char: Model, barPos: Vector3, elapsed: number, repInterval: number, snapHands: boolean, isRemote: boolean)
 	local rig = getCharRig(char)
 	local timePos = PullUpAnimMath.SampleTimePosition(elapsed, repInterval, 1)
 
 	local function withRemoteBarShift(motor: Motor6D, baseTransform: CFrame): CFrame
-		if snapHands or not rig.hrp or not rig.hrp.Parent then
+		if not isRemote or not rig.hrp or not rig.hrp.Parent then
 			return baseTransform
 		end
 		local targetRootPos = barPos - Vector3.new(0, 3.2, 0)
@@ -1494492,10 +1494492,10 @@ function TrainingController.Init(rootGui: ScreenGui)
 		end)
 
 		local steppedConn = RunService.Stepped:Connect(function()
-			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false, false)
 		end)
 		local renderConn = RunService.RenderStepped:Connect(function()
-			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false, false)
 			if cam then
 				local camPos, focusPos = PullUpAnimMath.ComputeTrainingCamera(barPos)
 				cam.CFrame = CFrame.lookAt(camPos, focusPos)
@@ -1494503,7 +1494503,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			end
 		end)
 		local heartbeatConn = RunService.Heartbeat:Connect(function()
-			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, true)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, true, false)
 		end)
 
 		local function flashLevelUp()
@@ -1494662,6 +1494662,10 @@ function TrainingController.Init(rootGui: ScreenGui)
 				local active = otherPlayer:GetAttribute("IsTraining") == true
 				local char = otherPlayer.Character
 				if active and char and char.Parent then
+					local plotModel = findPlotForPlayer(otherPlayer)
+					if not plotModel then
+						continue
+					end
 					local entry = remoteTrainers[otherPlayer]
 					if not entry then
 						entry = { startClock = now, char = char }
@@ -1494676,11 +1494680,10 @@ function TrainingController.Init(rootGui: ScreenGui)
 						entry.char = char
 						entry.startClock = now
 					end
-					local plotModel = findPlotForPlayer(otherPlayer)
-					local trainingArea = if plotModel then plotModel:FindFirstChild("TrainingArea") else nil
+					local trainingArea = plotModel:FindFirstChild("TrainingArea")
 					local trainingSpot = if trainingArea then trainingArea:FindFirstChild("TrainingSpot") else nil
 					local barPos = getStationBarPosition(trainingArea, trainingSpot or (char :: Instance))
-					applyCharacterPullUpPose(char, barPos, now - entry.startClock, repInterval, false)
+					applyCharacterPullUpPose(char, barPos, now - entry.startClock, repInterval, false, true)
 				else
 					stopRemoteTrainer(otherPlayer)
 				end
