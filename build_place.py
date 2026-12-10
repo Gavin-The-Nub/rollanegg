@@ -106,11 +106,33 @@ def add_color3uint8(props: ET.Element, name: str, r: int, g: int, b: int):
     el.text = color3uint8_val(r, g, b)
 
 
+def add_int(props: ET.Element, name: str, val: int):
+    el = ET.SubElement(props, "int", {"name": name})
+    el.text = str(val)
+
+
+def add_vec2(props: ET.Element, name: str, x: float, y: float):
+    el = ET.SubElement(props, "Vector2", {"name": name})
+    ET.SubElement(el, "X").text = f"{x:g}"
+    ET.SubElement(el, "Y").text = f"{y:g}"
+
+
 def add_vec3(props: ET.Element, name: str, x: float, y: float, z: float):
     el = ET.SubElement(props, "Vector3", {"name": name})
     ET.SubElement(el, "X").text = f"{x:.4f}"
     ET.SubElement(el, "Y").text = f"{y:.4f}"
     ET.SubElement(el, "Z").text = f"{z:.4f}"
+
+
+def add_udim(props: ET.Element, name: str, scale: float, offset: int):
+    el = ET.SubElement(props, "UDim", {"name": name})
+    ET.SubElement(el, "S").text = str(scale)
+    ET.SubElement(el, "O").text = str(offset)
+
+
+def add_content(props: ET.Element, name: str, url: str):
+    el = ET.SubElement(props, "Content", {"name": name})
+    ET.SubElement(el, "url").text = url
 
 
 def add_udim2(props: ET.Element, name: str, xs: float, xo: int, ys: float, yo: int):
@@ -235,6 +257,88 @@ def make_prompt(name: str, action: str, obj: str, dist: float = 12.0) -> ET.Elem
     add_float(props, "MaxActivationDistance", dist)
     add_bool(props, "RequiresLineOfSight", False)
     return pp
+
+
+def make_ui_stroke(thickness: float = 3.0, color: tuple[int, int, int] = (20, 20, 28)) -> ET.Element:
+    stroke, props = make_item("UIStroke", "UIStroke")
+    add_color3(props, "Color", *color)
+    add_float(props, "Thickness", thickness)
+    return stroke
+
+
+def make_gui_label(
+    name: str,
+    text: str,
+    color: tuple[int, int, int],
+    pos: tuple[float, int, float, int],
+    size: tuple[float, int, float, int],
+    stroke_thickness: float = 3.5,
+) -> ET.Element:
+    lbl, props = make_item("TextLabel", name)
+    add_udim2(props, "Position", *pos)
+    add_udim2(props, "Size", *size)
+    add_float(props, "BackgroundTransparency", 1.0)
+    add_int(props, "BorderSizePixel", 0)
+    add_bool(props, "TextScaled", True)
+    add_bool(props, "TextWrapped", True)
+    add_str(props, "Text", text)
+    add_color3(props, "TextColor3", *color)
+    add_token(props, "Font", 18)
+    lbl.append(make_ui_stroke(stroke_thickness))
+    return lbl
+
+
+def make_plot_upgrade_gui() -> ET.Element:
+    gui, props = make_item("SurfaceGui", "PlotUpgradeGui")
+    add_token(props, "Face", 5)  # Enum.NormalId.Front
+    add_token(props, "SizingMode", 0)  # FixedSize
+    add_vec2(props, "CanvasSize", 360, 165)
+    add_float(props, "LightInfluence", 0.0)
+    add_bool(props, "AlwaysOnTop", False)
+    add_bool(props, "ResetOnSpawn", False)
+    add_bool(props, "ClipsDescendants", True)
+    add_float(props, "MaxDistance", 120.0)
+    add_token(props, "ZIndexBehavior", 1)
+
+    bg, bg_props = make_item("Frame", "Container")
+    add_udim2(bg_props, "Size", 1, 0, 1, 0)
+    add_float(bg_props, "BackgroundTransparency", 1.0)
+    add_int(bg_props, "BorderSizePixel", 0)
+
+    top_row, top_props = make_item("Frame", "TopRow")
+    add_udim2(top_props, "Position", 0, 0, 0, 0)
+    add_udim2(top_props, "Size", 1, 0, 0.52, 0)
+    add_float(top_props, "BackgroundTransparency", 1.0)
+    add_int(top_props, "BorderSizePixel", 0)
+
+    paw, paw_props = make_item("ImageLabel", "PawIcon")
+    add_content(paw_props, "Image", "rbxassetid://115461476503374")
+    add_udim2(paw_props, "Position", 0.04, 0, 0.05, 0)
+    add_udim2(paw_props, "Size", 0.22, 0, 0.9, 0)
+    add_token(paw_props, "ScaleType", 3)  # Fit
+    add_float(paw_props, "BackgroundTransparency", 1.0)
+    add_int(paw_props, "BorderSizePixel", 0)
+    top_row.append(paw)
+
+    top_row.append(make_gui_label("CurSlots", "8", (255, 255, 255), (0.28, 0, 0.05, 0), (0.22, 0, 0.9, 0)))
+    top_row.append(make_gui_label("ArrowLabel", ">", (255, 190, 45), (0.50, 0, 0.05, 0), (0.14, 0, 0.9, 0)))
+    top_row.append(make_gui_label("NextSlots", "10", (255, 225, 75), (0.64, 0, 0.05, 0), (0.30, 0, 0.9, 0)))
+    bg.append(top_row)
+
+    action_box, box_props = make_item("Frame", "ActionBox")
+    add_udim2(box_props, "Position", 0.08, 0, 0.56, 0)
+    add_udim2(box_props, "Size", 0.84, 0, 0.38, 0)
+    add_color3(box_props, "BackgroundColor3", 65, 215, 75)
+    add_int(box_props, "BorderSizePixel", 0)
+    corner, c_props = make_item("UICorner", "UICorner")
+    add_udim(c_props, "CornerRadius", 0.25, 0)
+    action_box.append(corner)
+    action_box.append(make_ui_stroke(3.0))
+    action_box.append(make_gui_label("PriceText", "▲ $5K", (255, 255, 255), (0, 0, 0, 0), (1, 0, 1, 0)))
+    bg.append(action_box)
+
+    gui.append(bg)
+    return gui
 
 
 def make_point_light(color: tuple[int, int, int], brightness: float = 1.6, rng: float = 14.0) -> ET.Element:
@@ -863,42 +967,17 @@ def build():
             shop.append(food_shop)
     ws.append(shop)
 
-    # Training Stations on east summit flank facing -Z (upgraded with PullUpStands models)
-    train, _ = make_item("Model", "TrainingStations")
-    stands_folder = find_child(ref.rep, "PullUpStands")
-    station_specs = ((1, 62, "1"), (2, 82, "10"), (3, 102, "25"))
-    for idx, x, stand_name in station_specs:
-        st_model, _ = make_item("Model", f"Station_{idx}")
-        st_pad = make_part("Pad", (12, 1.2, 10), (x, 1450.6, -42), (65, 145, 240))
-        st_pad.append(make_prompt("TrainPrompt", "Train Push Power", f"Training Stand #{idx}", 14.0))
-        st_model.append(st_pad)
-        if stands_folder is not None:
-            stand_src = find_child(stands_folder, stand_name)
-            if stand_src is not None:
-                stand_clone = ref.clone(stand_src, used_md5)
-                strip_neon(stand_clone)
-                set_prop(stand_clone, "string", "Name", "StandModel")
-                sb = get_bounds(stand_clone)
-                if sb is not None:
-                    scx = 0.5 * (sb[0] + sb[1])
-                    scz = 0.5 * (sb[4] + sb[5])
-                    transform_subtree(
-                        stand_clone,
-                        src_origin=(scx, sb[2], scz),
-                        dst_origin=(float(x), 1451.2, -42.0),
-                        scale_xyz=(1.2, 1.2, 1.2),
-                        force_anchored=True,
-                    )
-                st_model.append(stand_clone)
-        train.append(st_model)
-    ws.append(train)
-
     # 5 Summit Plots arranged along the rim facing -Z (clean grass interior with no square pads)
     plots, _ = make_item("Folder", "Plots")
     ref_plots = find_child(ref.ws, "Plots")
     ref_p1 = ref_plots.findall("Item")[0] if ref_plots is not None else None
     ref_p1_cf = read_cf(ref_p1) if ref_p1 is not None else None
     ref_fence = find_child(ref_p1, "Fence") if ref_p1 is not None else None
+    ref_lpp = find_child(ref.ws, "LocalPlotProps")
+    ref_sign = find_child(ref_lpp, "PlotUpgradeSign") if ref_lpp is not None else None
+    ref_training_area = find_child(ref_lpp, "TrainingArea") if ref_lpp is not None else None
+    stands_folder = find_child(ref.rep, "PullUpStands")
+    stand1_src = find_child(stands_folder, "1") if stands_folder is not None else None
 
     plot_positions = [(-95, 1450, 18), (-48, 1450, 24), (0, 1450, 36), (48, 1450, 24), (95, 1450, 18)]
     for p_idx, (px, py, pz) in enumerate(plot_positions, start=1):
@@ -907,9 +986,107 @@ def build():
         sp = make_part("SpawnPoint", (6, 0.5, 6), (px, py + 1.0, pz - 16), (120, 255, 160), transparency=1.0, can_collide=False)
         pm.append(sp)
 
-        fence_pad = make_part("FencePad", (6, 0.4, 6), (px + 12, py + 0.2, pz - 16), (255, 195, 60))
-        fence_pad.append(make_prompt("FencePrompt", "Upgrade Slots", "Plot Upgrade", 12.0))
-        pm.append(fence_pad)
+        if ref_sign is not None:
+            sign = ref.clone(ref_sign, used_md5)
+            sb = get_bounds(sign)
+            if sb is not None:
+                sign_cx = 0.5 * (sb[0] + sb[1])
+                sign_min_y = sb[2]
+                sign_cz = 0.5 * (sb[4] + sb[5])
+                transform_subtree(
+                    sign,
+                    src_origin=(sign_cx, sign_min_y, sign_cz),
+                    dst_origin=(px + 10.5, float(py), pz - 14.0),
+                    force_anchored=True,
+                )
+            face = find_child(sign, "Face")
+            if face is not None:
+                for ch in list(face):
+                    if ch.tag == "Item" and ch.attrib.get("class") == "ProximityPrompt":
+                        face.remove(ch)
+                    elif ch.tag == "Item":
+                        for sub in list(ch):
+                            if sub.tag == "Item" and sub.attrib.get("class") == "ProximityPrompt":
+                                ch.remove(sub)
+                face.append(make_prompt("FencePrompt", "Upgrade Slots", "Plot Upgrade", 12.0))
+                face.append(make_plot_upgrade_gui())
+            pm.append(sign)
+
+        if ref_training_area is not None:
+            training_area = ref.clone(ref_training_area, used_md5)
+            training_spot = find_child(training_area, "TrainingSpot")
+            if training_spot is not None:
+                upgrade_btn = find_child(training_spot, "UpgradeButton")
+                if upgrade_btn is not None:
+                    training_spot.remove(upgrade_btn)
+                    training_area.append(upgrade_btn)
+
+                ts_cf = read_cf(training_spot)
+                if ts_cf is not None:
+                    transform_subtree(
+                        training_spot,
+                        src_origin=(ts_cf[0], ts_cf[1], ts_cf[2]),
+                        dst_origin=(px - 8.5, py + 0.15, pz - 12.5),
+                        force_anchored=True,
+                        force_can_collide=False,
+                    )
+                training_spot.append(make_prompt("TrainPrompt", "Train", "Training Stand", 12.0))
+
+                if upgrade_btn is not None:
+                    ub_cf = read_cf(upgrade_btn)
+                    if ub_cf is not None:
+                        transform_subtree(
+                            upgrade_btn,
+                            src_origin=(ub_cf[0], ub_cf[1], ub_cf[2]),
+                            dst_origin=(px - 8.5, py + 0.2, pz - 20.0),
+                            force_anchored=True,
+                        )
+                    for ch in list(upgrade_btn):
+                        if ch.tag == "Item" and ch.attrib.get("class") == "ProximityPrompt":
+                            upgrade_btn.remove(ch)
+                    upgrade_btn.append(make_prompt("UpgradeStandPrompt", "Upgrade Stand", "Training Stand", 10.0))
+
+                    price_anchor = find_child(upgrade_btn, "PriceAnchor")
+                    price_bb = find_child(price_anchor, "PriceBillboard") if price_anchor is not None else None
+                    holder = find_child(price_bb, "Holder") if price_bb is not None else None
+                    if holder is not None:
+                        price_holder = find_child(holder, "PriceHolder")
+                        price_lbl = find_child(price_holder, "Price") if price_holder is not None else None
+                        if price_lbl is not None:
+                            set_prop(price_lbl, "string", "Text", "$50")
+                        xp_lbl = find_child(holder, "Xp")
+                        if xp_lbl is not None:
+                            set_prop(xp_lbl, "string", "Text", "+2 XP / rep")
+
+            stand_model, _ = make_item("Model", "StandModel")
+            if stand1_src is not None:
+                stand_clone = ref.clone(stand1_src, used_md5)
+                strip_neon(stand_clone)
+                for parent_el in list(stand_clone.iter("Item")):
+                    for ch in list(parent_el):
+                        if ch.tag == "Item" and ch.attrib.get("class") in (
+                            "ProximityPrompt", "Script", "LocalScript", "ModuleScript"
+                        ):
+                            parent_el.remove(ch)
+                st_b = get_bounds(stand_clone)
+                if st_b is not None:
+                    scx = 0.5 * (st_b[0] + st_b[1])
+                    scz = 0.5 * (st_b[4] + st_b[5])
+                    transform_subtree(
+                        stand_clone,
+                        src_origin=(scx, st_b[2], scz),
+                        dst_origin=(px - 8.5, py + 0.3, pz - 12.5),
+                        scale_xyz=(1.2, 1.2, 1.2),
+                        force_anchored=True,
+                    )
+                bar_folder = find_child(stand_clone, "Bar")
+                if bar_folder is not None:
+                    for part in bar_folder.iter("Item"):
+                        if part.attrib.get("class") in ("Part", "WedgePart", "MeshPart", "UnionOperation"):
+                            set_prop(part, "bool", "CanCollide", "false")
+                stand_model.append(stand_clone)
+            training_area.append(stand_model)
+            pm.append(training_area)
 
         if ref_fence is not None and ref_p1_cf is not None:
             fence_model = ref.clone(ref_fence, used_md5)
@@ -1033,14 +1210,14 @@ def build():
     rep.append(sh_folder)
 
     rem_folder, _ = make_item("Folder", "Remotes")
-    for ev in ("Data_Sync", "Notify"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState"):
         el, _ = make_item("RemoteEvent", ev)
         rem_folder.append(el)
     for fn in (
         "Train_Rep", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
-        "Plot_EquipBest", "Plot_UpgradeFence",
+        "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
     ):
         el, _ = make_item("RemoteFunction", fn)
         rem_folder.append(el)
@@ -1103,7 +1280,7 @@ def build():
     # Export individual Workspace subtrees as .rbxmx for Rojo live sync
     build_dir = ROOT / "build"
     build_dir.mkdir(exist_ok=True)
-    for model_name in ("SummitPlaza", "SummitSpawn", "LaunchRamp", "Shop", "TrainingStations", "Plots", "MountainZones"):
+    for model_name in ("SummitPlaza", "SummitSpawn", "LaunchRamp", "Shop", "Plots", "MountainZones"):
         node = find_child(ws, model_name)
         if node is None:
             continue

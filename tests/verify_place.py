@@ -136,7 +136,20 @@ def main():
         assert sp_tr is not None and float(sp_tr.text) == 1.0, f"Plot_{i}.SpawnPoint must be invisible"
         assert find_descendant(plot, "ClaimPad") is None, f"Plot_{i}.ClaimPad should be removed"
         assert find_descendant(plot, "ClaimPrompt") is None, f"Plot_{i}.ClaimPrompt should be removed"
+        assert find_child(plot, "PlotUpgradeSign") is not None, f"Plot_{i}.PlotUpgradeSign missing"
         assert find_descendant(plot, "FencePrompt") is not None, f"Plot_{i}.FencePrompt missing"
+        plot_gui = find_descendant(plot, "PlotUpgradeGui")
+        assert plot_gui is not None, f"Plot_{i}.PlotUpgradeGui missing"
+        for gui_lbl in ("CurSlots", "ArrowLabel", "NextSlots", "PawIcon", "ActionBox", "PriceText"):
+            assert find_descendant(plot_gui, gui_lbl) is not None, f"Plot_{i}.PlotUpgradeGui.{gui_lbl} missing"
+        training_area = find_child(plot, "TrainingArea")
+        assert training_area is not None, f"Plot_{i}.TrainingArea missing"
+        assert find_descendant(training_area, "TrainingSpot") is not None, f"Plot_{i}.TrainingArea.TrainingSpot missing"
+        assert find_descendant(training_area, "TrainPrompt") is not None, f"Plot_{i}.TrainingArea.TrainPrompt missing"
+        assert find_descendant(training_area, "StandModel") is not None, f"Plot_{i}.TrainingArea.StandModel missing"
+        assert find_child(training_area, "UpgradeButton") is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
+        assert find_descendant(training_area, "UpgradeStandPrompt") is not None, f"Plot_{i}.TrainingArea.UpgradeStandPrompt missing"
+        assert find_descendant(training_area, "PriceBillboard") is not None, f"Plot_{i}.TrainingArea.PriceBillboard missing"
         assert find_descendant(plot, "CashSign") is None, f"Plot_{i}.CashSign should be removed"
         assert find_descendant(plot, "OwnerSign") is None, f"Plot_{i}.OwnerSign should be removed"
         assert find_child(plot, "Fence") is not None, f"Plot_{i}.Fence missing"
@@ -154,17 +167,21 @@ def main():
     assert find_child(shop, "FoodShop") is not None, "Shop.FoodShop template model missing"
     assert any(el.attrib.get("class") == "BillboardGui" for el in shop.iter("Item")), "Shop sign BillboardGui missing"
 
-    for no_bb_name in ("LaunchRamp", "TrainingStations", "Plots", "MountainZones"):
+    assert find_child(ws, "TrainingStations") is None, "TrainingStations should be removed"
+
+    for no_bb_name in ("LaunchRamp", "MountainZones"):
         no_bb_node = find_child(ws, no_bb_name)
         assert no_bb_node is not None, f"{no_bb_name} missing"
         assert not any(el.attrib.get("class") == "BillboardGui" for el in no_bb_node.iter("Item")), (
             f"{no_bb_name} should not contain BillboardGui"
         )
 
-    train = find_child(ws, "TrainingStations")
-    assert train is not None, "TrainingStations missing"
-    assert find_descendant(train, "TrainPrompt") is not None, "TrainPrompt missing"
-    assert find_descendant(train, "StandModel") is not None, "TrainingStations PullUpStand model missing"
+    for el in plots.iter("Item"):
+        if el.attrib.get("class") == "BillboardGui":
+            bb_name = get_prop(el, "Name")
+            assert bb_name is not None and bb_name.text == "PriceBillboard", (
+                f"Unexpected BillboardGui in Plots: {bb_name.text if bb_name is not None else None}"
+            )
 
     ramp = find_child(ws, "LaunchRamp")
     assert ramp is not None, "LaunchRamp missing"
@@ -234,7 +251,7 @@ def main():
     for p in sorted((SRC / "ReplicatedStorage/Shared").glob("*.luau")):
         verify_script(shared, p.stem, "ModuleScript", p, f"Shared.{p.stem}")
 
-    for ev in ("Data_Sync", "Notify"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState"):
         el = find_child(rem, ev)
         assert el is not None and el.attrib.get("class") == "RemoteEvent", f"Missing RemoteEvent {ev}"
 
@@ -242,7 +259,7 @@ def main():
         "Train_Rep", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
-        "Plot_EquipBest", "Plot_UpgradeFence",
+        "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
     ):
         el = find_child(rem, fn)
         assert el is not None and el.attrib.get("class") == "RemoteFunction", f"Missing RemoteFunction {fn}"
