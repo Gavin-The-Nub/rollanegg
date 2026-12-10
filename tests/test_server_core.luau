@@ -100,6 +100,18 @@ local data = PlayerDataService.LoadPlayer(fakePlayer)
 Runner.assertEq(data.Money, 100, "Starts with 100 money")
 Runner.assertEq(data.EggInventory.BasicEgg, 1, "Starts with 1 BasicEgg")
 Runner.assertEq(PlayerDataService.GetData(fakePlayer), data, "GetData returns loaded profile")
+Runner.assertEq(PlayerDataService.IsDataStoreAvailable(), false, "Offline PlayerDataService reports DataStore unavailable")
+
+-- Verify new profile fields exist by default
+Runner.assertEq(type(data.DiscoveredPets), "table", "Default DiscoveredPets table exists")
+Runner.assertEq(data.TotalEggsRolled, 0, "Default TotalEggsRolled is 0")
+Runner.assertEq(data.BestLuckOneIn, 0, "Default BestLuckOneIn is 0")
+Runner.assertEq(data.BestLuckPetName, "", "Default BestLuckPetName is empty string")
+Runner.assertEq(data.LastLogoutTime, 0, "Default LastLogoutTime is 0")
+Runner.assertEq(data.DailyReward.StreakDay, 0, "Default DailyReward.StreakDay is 0")
+Runner.assertEq(data.ActiveBoosts.LuckMult, 1, "Default ActiveBoosts.LuckMult is 1")
+Runner.assertEq(data.LuckyThrows.x10, 0, "Default LuckyThrows.x10 is 0")
+Runner.assertEq(data.LuckyThrows.x50, 0, "Default LuckyThrows.x50 is 0")
 
 -- BuyEgg validations
 local badQty = ShopService.BuyEgg(fakePlayer, "BasicEgg", -5)
@@ -226,13 +238,30 @@ Runner.assertEq(unloadedBuy.ok, false, "ShopService rejects unloaded player")
 local unloadedTrain = TrainingService.TrainRep(fakePlayer)
 Runner.assertEq(unloadedTrain.ok, false, "TrainingService rejects unloaded player")
 
--- Mock DataStore save/load/reconcile test
+-- Mock DataStore persistence, legacy player_ migration, and UpdateAsync userIds
 local dsStorage: { [string]: any } = {
-	player_202 = { Money = 777, Level = 3 }, -- partial saved profile to test reconciliation
+	player_202 = {
+		Money = 777,
+		Level = 3,
+		PetInventory = {
+			["pet-abc"] = { uid = "pet-abc", petId = "Forest_Frog" },
+		},
+	},
 }
+local lastUserIds: { number }? = nil
 local mockDs = {
-	GetAsync = function(_, k: string) return dsStorage[k] end,
-	SetAsync = function(_, k: string, v: any) dsStorage[k] = v end,
+	GetAsync = function(_self, k: string)
+		return dsStorage[k]
+	end,
+	UpdateAsync = function(_self, k: string, cb: (any) -> (any, { number }?))
+		local nextVal, userIds = cb(dsStorage[k])
+		dsStorage[k] = nextVal
+		lastUserIds = userIds
+		return nextVal
+	end,
+	SetAsync = function(_self, k: string, v: any)
+		dsStorage[k] = v
+	end,
 }
 local DsPlayerDataService = loadService("src/ServerScriptService/PlayerDataService.luau", {
 	game = {
@@ -248,14 +277,18 @@ local DsPlayerDataService = loadService("src/ServerScriptService/PlayerDataServi
 		BindToClose = function() end,
 	},
 })
+Runner.assertEq(DsPlayerDataService.IsDataStoreAvailable(), true, "Mock DS PlayerDataService reports DataStore available")
 local p202 = { UserId = 202, Name = "SavedUser" }
 local d202 = DsPlayerDataService.LoadPlayer(p202)
 Runner.assertEq(d202.Money, 777, "Restores saved Money from DataStore")
 Runner.assertEq(d202.Level, 3, "Restores saved Level from DataStore")
 Runner.assertEq(d202.EggInventory.BasicEgg, 1, "Reconciles missing EggInventory from defaults")
+Runner.assertEq(d202.DiscoveredPets.Forest_Frog, true, "Reconcile backfills DiscoveredPets from PetInventory")
 d202.Money = 999
 Runner.assertEq(DsPlayerDataService.SavePlayer(p202), true, "SavePlayer returns true with DataStore")
-Runner.assertEq(dsStorage.player_202.Money, 999, "DataStore persisted updated Money")
+Runner.assertEq(dsStorage.User_202.Money, 999, "DataStore persisted updated Money under User_202")
+Runner.assertTrue(dsStorage.User_202.LastLogoutTime > 0, "SavePlayer sets LastLogoutTime")
+Runner.assertEq(lastUserIds and lastUserIds[1], 202, "UpdateAsync tags {player.UserId}")
 
 -- Nil player guards
 PlayerDataService.NotifyPlayer(nil :: any, "Should ignore")

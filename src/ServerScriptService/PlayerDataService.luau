@@ -7,6 +7,7 @@ local PlayerDataService = {}
 local profiles: { [number]: any } = {}
 local loadSucceeded: { [number]: boolean } = {}
 local dataStore: DataStore? = nil
+local dataStoreInitErr: string? = nil
 
 -- Wrap GetService("DataStoreService") inside pcall so offline Lune tests without DataStore API fall back cleanly.
 local okStore, storeOrErr = pcall(function()
@@ -15,9 +16,15 @@ local okStore, storeOrErr = pcall(function()
 end)
 if okStore then
 	dataStore = storeOrErr
+else
+	dataStoreInitErr = tostring(storeOrErr)
 end
 
 function PlayerDataService.Init(_deps: any?)
+end
+
+function PlayerDataService.IsDataStoreAvailable(): boolean
+	return dataStore ~= nil
 end
 
 local function deepCopy(t: any): any
@@ -48,6 +55,27 @@ local function makeDefaultProfile()
 		PetInventory = {}, -- { [uid] = petRecord }
 		PlacedPets = {}, -- { [padIndexString] = uid }
 		PendingPlotCash = 0,
+		DiscoveredPets = {}, -- { [petId] = true }
+		TotalEggsRolled = 0,
+		BestLuckOneIn = 0,
+		BestLuckPetName = "",
+		LastLogoutTime = 0,
+		DailyReward = {
+			StreakDay = 0,
+			LastClaimTime = 0,
+		},
+		ActiveBoosts = {
+			LuckMult = 1,
+			LuckExpiresAt = 0,
+			MoneyMult = 1,
+			MoneyExpiresAt = 0,
+			XpMult = 1,
+			XpExpiresAt = 0,
+		},
+		LuckyThrows = {
+			x10 = 0,
+			x50 = 0,
+		},
 	}
 end
 
@@ -59,6 +87,12 @@ local function reconcile(saved: any)
 	for k, defaultVal in pairs(base) do
 		if saved[k] == nil or typeof(saved[k]) ~= typeof(defaultVal) then
 			saved[k] = deepCopy(defaultVal)
+		elseif typeof(defaultVal) == "table" then
+			for subK, subDef in pairs(defaultVal :: { [string]: any }) do
+				if saved[k][subK] == nil or typeof(saved[k][subK]) ~= typeof(subDef) then
+					saved[k][subK] = deepCopy(subDef)
+				end
+			end
 		end
 	end
 	if saved.OwnedTrails[GameConfig.DefaultTrailId] ~= true then
@@ -67,34 +101,66 @@ local function reconcile(saved: any)
 	if typeof(saved.EquippedTrail) ~= "string" or saved.OwnedTrails[saved.EquippedTrail] ~= true then
 		saved.EquippedTrail = GameConfig.DefaultTrailId
 	end
+	for _, pet in pairs(saved.PetInventory) do
+		if typeof(pet) == "table" and typeof(pet.petId) == "string" then
+			saved.DiscoveredPets[pet.petId] = true
+		end
+	end
 	return saved
 end
 
-function PlayerDataService.LoadPlayer(player: Player)
-	local key = "player_" .. tostring(player.UserId)
-	local loaded: any = nil
-	local ok = true
-	if dataStore then
-		ok = false
-		for attempt = 1, 3 do
-			local callOk, res = pcall(function()
-				return (dataStore :: DataStore):GetAsync(key)
-			end)
-			if callOk then
-				loaded = res
-				ok = true
-				break
-			end
-			if attempt < 3 then
-				task.wait(0.25 * attempt)
-			end
+local function readWithRetries(key: string): (boolean, any, string?)
+	if not dataStore then
+		return false, nil, dataStoreInitErr or "DataStore unavailable"
+	end
+	local lastErr: string? = nil
+	for attempt = 1, 3 do
+		local callOk, res = pcall(function()
+			return (dataStore :: DataStore):GetAsync(key)
+		end)
+		if callOk then
+			return true, res, nil
+		end
+		lastErr = tostring(res)
+		if attempt < 3 then
+			task.wait(0.25 * attempt)
 		end
 	end
+	return false, nil, lastErr
+end
+
+function PlayerDataService.LoadPlayer(player: Player)
+	local primaryKey = "User_" .. tostring(player.UserId)
+	local legacyKey = "player_" .. tostring(player.UserId)
+	local loaded: any = nil
+	local ok = true
+	local loadErr: string? = nil
+
+	if dataStore then
+		ok, loaded, loadErr = readWithRetries(primaryKey)
+		if ok and loaded == nil then
+			local legacyOk, legacyData, legacyErr = readWithRetries(legacyKey)
+			if legacyOk then
+				loaded = legacyData
+			else
+				ok = false
+				loadErr = legacyErr
+			end
+		end
+		if not ok and typeof(warn) == "function" then
+			warn(("[PlayerDataService] Failed to load DataStore for UserId %d (%s). If testing in Studio, publish the place to Roblox and enable 'Enable Studio Access to API Services' in Game Settings > Security."):format(
+				player.UserId,
+				tostring(loadErr)
+			))
+		end
+	end
+
 	loadSucceeded[player.UserId] = ok
 	local profile = reconcile(loaded)
 	profiles[player.UserId] = profile
 	if typeof((player :: any).SetAttribute) == "function" then
 		player:SetAttribute("EquippedTrail", profile.EquippedTrail)
+		player:SetAttribute("DataLoadFailed", not ok)
 	end
 	return profile
 end
@@ -120,10 +186,25 @@ function PlayerDataService.SavePlayer(player: Player): boolean
 		end
 		return false
 	end
-	local key = "player_" .. tostring(player.UserId)
-	local ok = pcall(function()
-		(dataStore :: DataStore):SetAsync(key, profile)
+	profile.LastLogoutTime = os.time()
+	local key = "User_" .. tostring(player.UserId)
+	local snapshot = deepCopy(profile)
+	local userIds = if player.UserId and player.UserId > 0 then { player.UserId } else nil
+	local ok, err = pcall(function()
+		local ds = dataStore :: any
+		if typeof(ds.UpdateAsync) == "function" then
+			ds:UpdateAsync(key, function(_prev: any)
+				return snapshot, userIds
+			end)
+		elseif userIds then
+			ds:SetAsync(key, snapshot, userIds)
+		else
+			ds:SetAsync(key, snapshot)
+		end
 	end)
+	if not ok and typeof(warn) == "function" then
+		warn(("[PlayerDataService] Failed to save DataStore for UserId %d: %s"):format(player.UserId, tostring(err)))
+	end
 	return ok
 end
 
