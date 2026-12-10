@@ -15,7 +15,7 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig",
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages",
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
 	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
@@ -44,11 +44,18 @@ local animalsFolder = {
 		return self._children[name]
 	end,
 }
+local pullUpStandsFolder = {
+	_children = {},
+	FindFirstChild = function(self, name: string)
+		return self._children[name]
+	end,
+}
 local repStorage = {
 	Config = configFolder,
 	Shared = sharedFolder,
 	Remotes = remotesFolder,
 	Animals = animalsFolder,
+	PullUpStands = pullUpStandsFolder,
 	WaitForChild = function(_, name: string)
 		if name == "Config" then return configFolder end
 		if name == "Shared" then return sharedFolder end
@@ -627,5 +634,255 @@ Runner.assertTrue(snailVis ~= nil, "PetVisual exists for cloned 3D Animal")
 Runner.assertTrue(snailVis:FindFirstChild("Highlight") ~= nil, "Gold mutation added Highlight to cloned 3D Animal")
 visPlotSvc.ReleasePlot(realModelPlayer)
 animalsFolder._children["Snail"] = nil
+
+-- Stand rendering, PlotUpgradeGui, PriceBillboard, and ReleasePlot cleanup
+local function makeMockLabel(name: string)
+	return {
+		Name = name,
+		Text = "",
+		Visible = true,
+		TextColor3 = nil,
+		BackgroundColor3 = nil,
+		FindFirstChild = function() return nil end,
+		FindFirstChildOfClass = function() return nil end,
+	}
+end
+
+local function makeMockPlot(idx: number)
+	local attrs: { [string]: any } = {}
+	local standModelChildren: { any } = {}
+	local standModel: any = {
+		Name = "StandModel",
+		_children = standModelChildren,
+		GetChildren = function() return standModelChildren end,
+		FindFirstChild = function(_, n: string)
+			for _, c in ipairs(standModelChildren) do if c.Name == n then return c end end
+			return nil
+		end,
+	}
+	local curSlotsLbl = makeMockLabel("CurSlots")
+	local nextSlotsLbl = makeMockLabel("NextSlots")
+	local arrowLbl = makeMockLabel("ArrowLabel")
+	local signPriceLbl = makeMockLabel("PriceText")
+	local signBtn = {
+		Name = "ActionBox",
+		BackgroundColor3 = nil,
+		FindFirstChild = function(_, n) if n == "PriceText" then return signPriceLbl end return nil end,
+	}
+	local plotGui: any = {
+		Name = "PlotUpgradeGui",
+		Enabled = true,
+		FindFirstChild = function(_, n)
+			if n == "CurSlots" then return curSlotsLbl end
+			if n == "NextSlots" then return nextSlotsLbl end
+			if n == "ArrowLabel" then return arrowLbl end
+			if n == "ActionBox" then return signBtn end
+			return nil
+		end,
+	}
+	local face: any = { Name = "Face", FindFirstChild = function(_, n) if n == "PlotUpgradeGui" then return plotGui end return nil end }
+	local signModel: any = { Name = "PlotUpgradeSign", FindFirstChild = function(_, n) if n == "Face" then return face end return nil end }
+
+	local bbPrice = makeMockLabel("Price")
+	local bbXp = makeMockLabel("Xp")
+	local priceHolder = { Name = "PriceHolder", FindFirstChild = function(_, n) if n == "Price" then return bbPrice end return nil end }
+	local holder = {
+		Name = "Holder",
+		FindFirstChild = function(_, n)
+			if n == "PriceHolder" then return priceHolder elseif n == "Xp" then return bbXp end
+			return nil
+		end,
+	}
+	local priceBb: any = { Name = "PriceBillboard", FindFirstChild = function(_, n) if n == "Holder" then return holder end return nil end }
+	local priceAnchor: any = { Name = "PriceAnchor", FindFirstChild = function(_, n) if n == "PriceBillboard" then return priceBb end return nil end }
+	local upgBtn: any = { Name = "UpgradeButton", FindFirstChild = function(_, n) if n == "PriceAnchor" then return priceAnchor end return nil end }
+	local tSpot: any = { Name = "TrainingSpot", Position = Vector3.new(-8.5, 1450.15, -12.5), Size = Vector3.new(0.25, 10, 10) }
+	local trainArea: any = {
+		Name = "TrainingArea",
+		FindFirstChild = function(_, n)
+			if n == "TrainingSpot" then return tSpot end
+			if n == "StandModel" then return standModel end
+			if n == "UpgradeButton" then return upgBtn end
+			return nil
+		end,
+	}
+	local padsFolderMock: any = { Name = "Pads", GetChildren = function() return {} end }
+	local plot: any = {
+		Name = "Plot_" .. tostring(idx),
+		_attrs = attrs,
+		_curSlotsLbl = curSlotsLbl,
+		_nextSlotsLbl = nextSlotsLbl,
+		_arrowLbl = arrowLbl,
+		_signPriceLbl = signPriceLbl,
+		_bbPrice = bbPrice,
+		_bbXp = bbXp,
+		_standModelChildren = standModelChildren,
+		SetAttribute = function(_, k: string, v: any) attrs[k] = v end,
+		GetAttribute = function(_, k: string) return attrs[k] end,
+		FindFirstChild = function(_, n: string)
+			if n == "Pads" then return padsFolderMock end
+			if n == "PlotUpgradeSign" then return signModel end
+			if n == "TrainingArea" then return trainArea end
+			return nil
+		end,
+	}
+	return plot
+end
+
+local function makeMockStandTemplate(standName: string)
+	local function buildClone()
+		local clone = makeMockInstance("Model", standName)
+		local frameFolder = makeMockInstance("Folder", "Frame")
+		frameFolder.Parent = clone
+		local framePart = makeMockInstance("Part", "Wood")
+		framePart.Anchored = false
+		framePart.CanCollide = false
+		framePart.Parent = frameFolder
+
+		local barFolder = makeMockInstance("Folder", "Bar")
+		barFolder.Parent = clone
+		local barPart = makeMockInstance("Part", "Main")
+		barPart.Anchored = false
+		barPart.CanCollide = true
+		barPart.Parent = barFolder
+
+		local prompt = makeMockInstance("ProximityPrompt", "OldPrompt")
+		prompt.Parent = clone
+		local oldScript = makeMockInstance("Script", "OldScript")
+		oldScript.Parent = clone
+
+		clone._scale = 1
+		clone._pivotedTo = nil
+		function clone:GetBoundingBox()
+			return { Position = Vector3.new(0, 2, 0) }, Vector3.new(4, 4, 2)
+		end
+		function clone:GetScale() return clone._scale end
+		function clone:ScaleTo(s: number) clone._scale = s end
+		function clone:GetPivot()
+			return setmetatable({ Position = Vector3.new(0, 2, 0) }, {
+				__sub = function() return { Position = Vector3.new(0, 2, 0) } end,
+			})
+		end
+		function clone:PivotTo(cf: any) clone._pivotedTo = cf end
+		return clone
+	end
+
+	return {
+		Name = standName,
+		Clone = function()
+			return buildClone()
+		end,
+	}
+end
+
+pullUpStandsFolder._children["1"] = makeMockStandTemplate("1")
+pullUpStandsFolder._children["2"] = makeMockStandTemplate("2")
+pullUpStandsFolder._children["58"] = makeMockStandTemplate("58")
+
+local standPlot1 = makeMockPlot(1)
+local standPlotsFolder = {
+	FindFirstChild = function(_, n: string)
+		if n == "Plot_1" then return standPlot1 end
+		return nil
+	end,
+}
+local standWorkspace = {
+	FindFirstChild = function(_, n: string)
+		if n == "Plots" then return standPlotsFolder end
+		return nil
+	end,
+}
+local standPDS = Runner.loadLuau("src/ServerScriptService/PlayerDataService.luau", {
+	script = { Name = "PlayerDataService", Parent = {} },
+	require = req,
+	game = {
+		GetService = function(_, s: string)
+			if s == "Workspace" then return standWorkspace end
+			return fakeServices(s)
+		end,
+		BindToClose = function() end,
+	},
+})
+local standPlotSvc = Runner.loadLuau("src/ServerScriptService/PlotService.luau", {
+	script = { Name = "PlotService", Parent = {} },
+	Instance = MockInstance,
+	UDim2 = MockUDim2,
+	Enum = MockEnum,
+	require = req,
+	game = {
+		GetService = function(_, s: string)
+			if s == "Workspace" then return standWorkspace end
+			return fakeServices(s)
+		end,
+		BindToClose = function() end,
+	},
+})
+standPlotSvc.Init(standPDS)
+
+local standPlr = { UserId = 909, Name = "StandTester" }
+local standData = standPDS.LoadPlayer(standPlr)
+
+Runner.assertEq(standPlotSvc.AssignPlot(standPlr), 1, "Assigned Plot_1 for stand/sign test")
+Runner.assertEq(standPlot1._attrs.OwnerUserId, 909, "AssignPlot sets OwnerUserId attribute")
+Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "AssignPlot sets OwnedBar = 1 attribute")
+Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "AssignPlot sets FenceLevel = 0 attribute")
+Runner.assertEq(#standPlot1._standModelChildren, 1, "StandModel has 1 cloned stand on AssignPlot")
+Runner.assertEq(standPlot1._standModelChildren[1].Name, "1", "StandModel cloned PullUpStands['1']")
+Runner.assertNear(standPlot1._standModelChildren[1]._scale, 1.2, 1e-4, "Cloned stand scaled by 1.2")
+Runner.assertTrue(standPlot1._standModelChildren[1]._pivotedTo ~= nil, "Cloned stand positioned via PivotTo")
+Runner.assertNear(standPlot1._standModelChildren[1]._pivotedTo.Position.Y, 1450.15 + 0.15 + 2.0, 1e-4, "Cloned stand bottom aligned to TrainingSpot.Position + 0.15")
+Runner.assertEq(standPlot1._standModelChildren[1]:FindFirstChild("OldPrompt"), nil, "Stripped ProximityPrompt from cloned stand")
+Runner.assertEq(standPlot1._standModelChildren[1]:FindFirstChild("OldScript"), nil, "Stripped Script from cloned stand")
+local woodPart = standPlot1._standModelChildren[1]:FindFirstChild("Wood", true)
+local barMainPart = standPlot1._standModelChildren[1]:FindFirstChild("Main", true)
+Runner.assertEq(woodPart.Anchored, true, "Anchored stand frame BasePart")
+Runner.assertEq(woodPart.CanCollide, true, "Stand frame BasePart CanCollide = true")
+Runner.assertEq(barMainPart.Anchored, true, "Anchored stand bar BasePart")
+Runner.assertEq(barMainPart.CanCollide, false, "Stand bar BasePart CanCollide = false")
+
+Runner.assertEq(standPlot1._curSlotsLbl.Text, "8", "PlotUpgradeGui CurSlots shows 8")
+Runner.assertEq(standPlot1._nextSlotsLbl.Text, "10", "PlotUpgradeGui NextSlots shows 10")
+Runner.assertEq(standPlot1._nextSlotsLbl.Visible, true, "PlotUpgradeGui NextSlots visible")
+Runner.assertEq(standPlot1._arrowLbl.Visible, true, "PlotUpgradeGui ArrowLabel visible")
+Runner.assertEq(standPlot1._signPriceLbl.Text, "▲ $5K", "PlotUpgradeGui PriceText shows ▲ $5K")
+Runner.assertEq(standPlot1._bbPrice.Text, "$50", "PriceBillboard Price shows $50")
+Runner.assertEq(standPlot1._bbXp.Text, "+2 XP / rep", "PriceBillboard Xp shows +2 XP / rep")
+
+-- Upgrade stand and fence + RefreshPlayer
+standData.OwnedBar = 2
+standData.FenceLevel = 1
+standPlotSvc.RefreshPlayer(standPlr)
+Runner.assertEq(standPlot1._attrs.OwnedBar, 2, "RefreshPlayer updates OwnedBar attribute to 2")
+Runner.assertEq(standPlot1._attrs.FenceLevel, 1, "RefreshPlayer updates FenceLevel attribute to 1")
+Runner.assertEq(#standPlot1._standModelChildren, 1, "StandModel swaps cleanly without duplicating children")
+Runner.assertEq(standPlot1._standModelChildren[1].Name, "2", "StandModel swapped to PullUpStands['2']")
+Runner.assertEq(standPlot1._curSlotsLbl.Text, "10", "PlotUpgradeGui CurSlots updated to 10")
+Runner.assertEq(standPlot1._nextSlotsLbl.Text, "12", "PlotUpgradeGui NextSlots updated to 12")
+Runner.assertEq(standPlot1._signPriceLbl.Text, "▲ $250K", "PlotUpgradeGui PriceText updated to ▲ $250K")
+Runner.assertEq(standPlot1._bbPrice.Text, "$2K", "PriceBillboard Price updated to $2K")
+Runner.assertEq(standPlot1._bbXp.Text, "+4 XP / rep", "PriceBillboard Xp updated to +4 XP / rep")
+
+-- Max level and max stand formatting
+local StandsConfig = req(configFolder.StandsConfig)
+local FenceConfig = req(configFolder.FenceConfig)
+standData.OwnedBar = StandsConfig.Count()
+standData.FenceLevel = FenceConfig.MaxLevel()
+standPlotSvc.RefreshPlayer(standPlr)
+Runner.assertEq(standPlot1._curSlotsLbl.Text, "16", "Max fence CurSlots shows 16")
+Runner.assertEq(standPlot1._nextSlotsLbl.Text, "MAX", "Max fence NextSlots shows MAX")
+Runner.assertEq(standPlot1._nextSlotsLbl.Visible, false, "Max fence hides NextSlots")
+Runner.assertEq(standPlot1._arrowLbl.Visible, false, "Max fence hides ArrowLabel")
+Runner.assertEq(standPlot1._signPriceLbl.Text, "MAXED", "Max fence PriceText shows MAXED")
+Runner.assertEq(standPlot1._bbPrice.Text, "MAX", "Max stand Price shows MAX")
+Runner.assertEq(standPlot1._bbXp.Text, "MAX STAND", "Max stand Xp shows MAX STAND")
+
+-- ReleasePlot clears StandModel and resets attributes
+standPlotSvc.ReleasePlot(standPlr)
+Runner.assertEq(#standPlot1._standModelChildren, 0, "ReleasePlot clears StandModel children")
+Runner.assertEq(standPlot1._attrs.OwnerUserId, 0, "ReleasePlot resets OwnerUserId to 0")
+Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "ReleasePlot resets OwnedBar to 1")
+Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "ReleasePlot resets FenceLevel to 0")
+
+pullUpStandsFolder._children = {}
 
 print("ALL ROLL AND PLOT TESTS PASSED")

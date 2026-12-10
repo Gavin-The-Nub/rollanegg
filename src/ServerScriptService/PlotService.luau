@@ -6,10 +6,12 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local FenceConfig = require(Config:WaitForChild("FenceConfig"))
+local StandsConfig = require(Config:WaitForChild("StandsConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
 local Boosts = require(Shared:WaitForChild("Boosts"))
+local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 
 local PlotService = {}
 local playerData: any = nil
@@ -157,11 +159,168 @@ local function flushPendingPlotCash(data: any)
 	end
 end
 
+local function setPlotAttributes(plotModel: Instance, ownerUserId: number, ownedBar: number, fenceLevel: number)
+	local anyPlot = plotModel :: any
+	if typeof(anyPlot.SetAttribute) == "function" then
+		anyPlot:SetAttribute("OwnerUserId", ownerUserId)
+		anyPlot:SetAttribute("OwnedBar", ownedBar)
+		anyPlot:SetAttribute("FenceLevel", fenceLevel)
+	end
+end
+
+local function isDescendantOfFolder(inst: any, ancestor: any): boolean
+	if not ancestor then
+		return false
+	end
+	if typeof(inst.IsDescendantOf) == "function" then
+		return inst:IsDescendantOf(ancestor)
+	end
+	local cur = inst._parent or inst.Parent
+	while cur do
+		if cur == ancestor then
+			return true
+		end
+		cur = cur._parent or cur.Parent
+	end
+	return false
+end
+
+local function refreshStandModel(plotModel: Instance, ownedBar: number?)
+	local trainingArea = plotModel:FindFirstChild("TrainingArea")
+	if not trainingArea then
+		return
+	end
+	local standModel = trainingArea:FindFirstChild("StandModel")
+	if not standModel then
+		return
+	end
+
+	local existing: { Instance } = {}
+	for _, child in ipairs(standModel:GetChildren()) do
+		table.insert(existing, child)
+	end
+	for _, child in ipairs(existing) do
+		child:Destroy()
+	end
+
+	if not ownedBar or ownedBar <= 0 then
+		return
+	end
+
+	local standsFolder = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("PullUpStands") else nil
+	local template = if standsFolder then standsFolder:FindFirstChild(tostring(ownedBar)) else nil
+	if not template or typeof((template :: any).Clone) ~= "function" then
+		return
+	end
+
+	local clone = template:Clone() :: any
+	local barFolder = if typeof(clone.FindFirstChild) == "function" then clone:FindFirstChild("Bar") else nil
+	if typeof(clone.GetDescendants) == "function" then
+		local toDestroy: { any } = {}
+		for _, desc in ipairs(clone:GetDescendants()) do
+			if desc.IsA and (desc:IsA("ProximityPrompt") or desc:IsA("LuaSourceContainer") or desc:IsA("Script")) then
+				table.insert(toDestroy, desc)
+			elseif desc.IsA and desc:IsA("BasePart") then
+				desc.Anchored = true
+				-- Keep bar parts non-collidable so training avatar snaps cleanly without physics interference
+				desc.CanCollide = not isDescendantOfFolder(desc, barFolder)
+			end
+		end
+		for _, item in ipairs(toDestroy) do
+			item:Destroy()
+		end
+	end
+
+	if typeof(clone.GetScale) == "function" and typeof(clone.ScaleTo) == "function" then
+		clone:ScaleTo(clone:GetScale() * 1.2)
+	end
+
+	local trainingSpot = trainingArea:FindFirstChild("TrainingSpot") :: any
+	if trainingSpot
+		and trainingSpot.Position
+		and typeof(clone.GetBoundingBox) == "function"
+		and typeof(clone.GetPivot) == "function"
+		and typeof(clone.PivotTo) == "function"
+	then
+		local boxCf, boxSize = clone:GetBoundingBox()
+		local curPivot = clone:GetPivot()
+		local targetCenter = trainingSpot.Position + Vector3.new(0, 0.15, 0)
+		local bottomY = boxCf.Position.Y - boxSize.Y * 0.5
+		local delta = Vector3.new(
+			targetCenter.X - boxCf.Position.X,
+			targetCenter.Y - bottomY,
+			targetCenter.Z - boxCf.Position.Z
+		)
+		local rot = (curPivot :: any).Rotation
+		local targetCf = if rot ~= nil
+			then CFrame.new(curPivot.Position + delta) * rot
+			else CFrame.new(curPivot.Position + delta)
+		clone:PivotTo(targetCf)
+	end
+
+	clone.Parent = standModel
+end
+
+local function refreshUpgradeDisplays(plotModel: Instance, data: any)
+	local signModel = plotModel:FindFirstChild("PlotUpgradeSign")
+	local face = if signModel then signModel:FindFirstChild("Face") else nil
+	local plotGui = if face then face:FindFirstChild("PlotUpgradeGui") else nil
+	if plotGui then
+		local fenceLevel = data.FenceLevel or 0
+		local curSlots = FenceConfig.SlotsFor(fenceLevel)
+		local nextUpgrade = FenceConfig.Get(fenceLevel + 1)
+
+		local curSlotsLbl = plotGui:FindFirstChild("CurSlots", true)
+		local nextSlotsLbl = plotGui:FindFirstChild("NextSlots", true)
+		local arrowLbl = plotGui:FindFirstChild("ArrowLabel", true) or plotGui:FindFirstChild("Arrow", true)
+		local actionBox = plotGui:FindFirstChild("ActionBox", true)
+		local priceTextLbl = if actionBox
+			then actionBox:FindFirstChild("PriceText", true)
+			else plotGui:FindFirstChild("PriceText", true)
+
+		if curSlotsLbl then
+			(curSlotsLbl :: any).Text = tostring(curSlots)
+		end
+		if nextSlotsLbl then
+			(nextSlotsLbl :: any).Text = if nextUpgrade then tostring(nextUpgrade.Slots) else "MAX"
+			(nextSlotsLbl :: any).Visible = nextUpgrade ~= nil
+		end
+		if arrowLbl then
+			(arrowLbl :: any).Visible = nextUpgrade ~= nil
+		end
+		if priceTextLbl then
+			(priceTextLbl :: any).Text = if nextUpgrade then ("▲ $" .. NumberFormat.Format(nextUpgrade.Price)) else "MAXED"
+		end
+	end
+
+	local trainingArea = plotModel:FindFirstChild("TrainingArea")
+	local upgradeBtn = if trainingArea then trainingArea:FindFirstChild("UpgradeButton") else nil
+	local priceAnchor = if upgradeBtn then upgradeBtn:FindFirstChild("PriceAnchor") else nil
+	local priceBb = if priceAnchor then priceAnchor:FindFirstChild("PriceBillboard") else nil
+	local holder = if priceBb then priceBb:FindFirstChild("Holder") else nil
+	if holder then
+		local nextStand = StandsConfig.Get((data.OwnedBar or 1) + 1)
+		local priceHolder = holder:FindFirstChild("PriceHolder")
+		local priceLbl = if priceHolder then priceHolder:FindFirstChild("Price") else nil
+		local xpLbl = holder:FindFirstChild("Xp")
+		if priceLbl then
+			(priceLbl :: any).Text = if nextStand then ("$" .. NumberFormat.Format(nextStand.Price)) else "MAX"
+		end
+		if xpLbl then
+			(xpLbl :: any).Text = if nextStand then ("+" .. NumberFormat.Format(nextStand.XpPerRep) .. " XP / rep") else "MAX STAND"
+		end
+	end
+end
+
 local function refreshPlotVisuals(player: Player)
 	local plotModel, data = getPlayerPlotModel(player)
 	if not plotModel or not data then
 		return
 	end
+
+	setPlotAttributes(plotModel, player.UserId, data.OwnedBar or 1, data.FenceLevel or 0)
+	refreshStandModel(plotModel, data.OwnedBar or 1)
+	refreshUpgradeDisplays(plotModel, data)
 
 	local maxSlots = FenceConfig.SlotsFor(data.FenceLevel or 0)
 	local padsFolder = plotModel:FindFirstChild("Pads")
@@ -230,6 +389,8 @@ function PlotService.ReleasePlot(player: Player)
 					if vis then vis:Destroy() end
 				end
 			end
+			setPlotAttributes(plotModel, 0, 1, 0)
+			refreshStandModel(plotModel, nil)
 		end
 	end
 end
