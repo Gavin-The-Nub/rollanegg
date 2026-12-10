@@ -27,3 +27,13 @@ local togglePets = PlotController.Init(rootGui)
 HUDController.Init(rootGui, toggleShop, togglePets)
 TrainingController.Init(rootGui)
 RollController.Init(rootGui)
+
+local musicFolder = ReplicatedStorage:FindFirstChild("Music")
+local bgm = if musicFolder then musicFolder:FindFirstChild("Music") else nil
+if bgm and bgm:IsA("Sound") then
+	bgm.Looped = true
+	bgm.Volume = 0.22
+	if not bgm.IsPlaying then
+		bgm:Play()
+	end
+end

@@ -91,8 +91,8 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 
 	-- Left action buttons (Shop / Pets / Egg Selector)
 	local leftStack = Instance.new("Frame")
-	leftStack.Size = UDim2.fromOffset(148, 176)
-	leftStack.Position = UDim2.new(0, 14, 0.5, -88)
+	leftStack.Size = UDim2.fromOffset(148, 232)
+	leftStack.Position = UDim2.new(0, 14, 0.5, -116)
 	leftStack.BackgroundTransparency = 1
 	leftStack.Parent = rootGui
 
@@ -129,6 +129,18 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: () -> (), openPetsFn
 				ClientState.SelectEgg(candidate.Id)
 				return
 			end
+		end
+	end)
+
+	local musicMuted = false
+	local muteBtn: TextButton
+	muteBtn = makeBtn("MUSIC: ON", Color3.fromRGB(70, 80, 105), function()
+		musicMuted = not musicMuted
+		muteBtn.Text = if musicMuted then "MUSIC: OFF" else "MUSIC: ON"
+		local musicFolder = ReplicatedStorage:FindFirstChild("Music")
+		local bgm = if musicFolder then musicFolder:FindFirstChild("Music") else nil
+		if bgm and bgm:IsA("Sound") then
+			bgm.Volume = if musicMuted then 0 else 0.22
 		end
 	end)
 

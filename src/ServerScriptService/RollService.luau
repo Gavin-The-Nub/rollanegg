@@ -93,6 +93,7 @@ function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
 	local petRecord = {
 		uid = uid,
 		petId = rolled.petId,
+		modelName = rolled.modelName,
 		name = rolled.name,
 		area = rolled.area,
 		areaName = rolled.areaName,

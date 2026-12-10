@@ -31,15 +31,25 @@ function remotesFolder:WaitForChild(name: string)
 	return remotesFolder[name]
 end
 
+local animalsFolder = {
+	_children = {},
+	FindFirstChild = function(self, name: string)
+		return self._children[name]
+	end,
+}
 local repStorage = {
 	Config = configFolder,
 	Shared = sharedFolder,
 	Remotes = remotesFolder,
+	Animals = animalsFolder,
 	WaitForChild = function(_, name: string)
 		if name == "Config" then return configFolder end
 		if name == "Shared" then return sharedFolder end
 		if name == "Remotes" then return remotesFolder end
 		return nil
+	end,
+	FindFirstChild = function(self, name: string)
+		return (self :: any)[name]
 	end,
 }
 configFolder.Parent = repStorage
@@ -373,6 +383,22 @@ local function makeMockInstance(className: string, name: string)
 	function inst:GetChildren()
 		return inst._children
 	end
+	function inst:GetDescendants()
+		local out = {}
+		for _, ch in ipairs(inst._children) do
+			table.insert(out, ch)
+			for _, d in ipairs(ch:GetDescendants()) do
+				table.insert(out, d)
+			end
+		end
+		return out
+	end
+	function inst:FindFirstChildWhichIsA(cls: string)
+		for _, ch in ipairs(inst:GetDescendants()) do
+			if ch:IsA(cls) then return ch end
+		end
+		return nil
+	end
 	function inst:FindFirstChild(childName: string, recursive: boolean?)
 		for _, ch in ipairs(inst._children) do
 			if ch.Name == childName then
@@ -432,6 +458,8 @@ local MockEnum = {
 	PartType = { Ball = "Ball" },
 	Material = { Neon = "Neon", SmoothPlastic = "SmoothPlastic" },
 	Font = { GothamBold = "GothamBold" },
+	HighlightDepthMode = { Occluded = "Occluded" },
+	NormalId = { GetEnumItems = function() return { "Front", "Back" } end },
 }
 
 local plotsFolder = makeMockInstance("Folder", "Plots")
@@ -521,5 +549,67 @@ Runner.assertEq(padsByIndex[1].Transparency, 0, "ReleasePlot keeps Pad_1..8 tran
 Runner.assertEq(padsByIndex[8].Transparency, 0, "ReleasePlot keeps Pad_8 transparency at 0")
 Runner.assertEq(padsByIndex[9].Transparency, 0.7, "ReleasePlot resets Pad_9 transparency to 0.7")
 Runner.assertEq(padsByIndex[10].Transparency, 0.7, "ReleasePlot resets Pad_10 transparency to 0.7")
+
+-- 3D Animal Model cloning path in PlotService
+local clonedModelFlag = false
+local scaleCalled = false
+local pivotCalled = false
+local snailMock: any = makeMockInstance("Model", "Snail")
+local snailBody = makeMockInstance("Part", "Shell")
+snailBody.Transparency = 0
+snailBody.Position = Vector3.new(0, 1, 0)
+snailBody.Parent = snailMock
+snailMock.PrimaryPart = snailBody
+local function attachModelMethods(m: any)
+	m._scale = 1
+	function m:GetBoundingBox()
+		return { Position = Vector3.new(0, 1, 0) }, Vector3.new(2, 2, 2)
+	end
+	function m:GetScale() return m._scale end
+	function m:ScaleTo(s: number) scaleCalled = true; m._scale = s end
+	function m:GetPivot()
+		local p = Vector3.new(0, 1, 0)
+		return setmetatable({ Position = p }, {
+			__sub = function(_, b) return { Position = p } end,
+		})
+	end
+	function m:PivotTo(_cf: any) pivotCalled = true end
+	function m:Clone()
+		clonedModelFlag = true
+		local c = makeMockInstance("Model", m.Name)
+		local cb = makeMockInstance("Part", "Shell")
+		cb.Transparency = 0
+		cb.Position = Vector3.new(0, 1, 0)
+		cb.Parent = c
+		c.PrimaryPart = cb
+		attachModelMethods(c)
+		return c
+	end
+end
+attachModelMethods(snailMock)
+animalsFolder._children["Snail"] = snailMock
+
+padsByIndex[1].Position = Vector3.new(0, 1451.1, 0)
+padsByIndex[1].Size = Vector3.new(6, 0.8, 6)
+local realModelPlayer = { UserId = 809, Name = "ModelTester" }
+local rmData = visPDS.LoadPlayer(realModelPlayer)
+rmData.PetInventory["pet-snail-1"] = {
+	petId = "Forest_Snail",
+	modelName = "Snail",
+	name = "Snail",
+	rarity = "Common",
+	mutation = "Gold",
+	finalIncome = 2,
+}
+Runner.assertEq(visPlotSvc.AssignPlot(realModelPlayer), 1, "Assigned Plot_1 for 3D model test")
+Runner.assertEq(visPlotSvc.PlacePet(realModelPlayer, "pet-snail-1", 1).ok, true, "Placed 3D Snail model on Pad_1")
+Runner.assertTrue(clonedModelFlag, "PlotService cloned 3D Animal model from ReplicatedStorage.Animals")
+Runner.assertTrue(scaleCalled, "PlotService scaled cloned Animal model")
+Runner.assertTrue(pivotCalled, "PlotService positioned cloned Animal model via PivotTo")
+local snailVis = padsByIndex[1]:FindFirstChild("PetVisual")
+Runner.assertTrue(snailVis ~= nil, "PetVisual exists for cloned 3D Animal")
+Runner.assertTrue(snailVis:FindFirstChild("Highlight") ~= nil, "Gold mutation added Highlight to cloned 3D Animal")
+visPlotSvc.ReleasePlot(realModelPlayer)
+animalsFolder._children["Snail"] = nil
 
 print("ALL ROLL AND PLOT TESTS PASSED")

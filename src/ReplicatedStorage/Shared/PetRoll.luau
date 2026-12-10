@@ -41,6 +41,7 @@ function PetRoll.RollForDistance(logicalDistance: number, luckBonus: number?, rn
 
 	return {
 		petId = pet.Id,
+		modelName = pet.ModelName,
 		name = pet.Name,
 		area = area.Key,
 		areaName = area.Name,

@@ -5,6 +5,7 @@ EggsConfig.List = {
 	{
 		Id = "BasicEgg",
 		Name = "Basic Egg",
+		ModelName = "BasicEgg",
 		Price = 25,
 		PowerMultiplier = 1.0,
 		LuckBonus = 0.0,
@@ -15,6 +16,7 @@ EggsConfig.List = {
 	{
 		Id = "SpottedEgg",
 		Name = "Spotted Egg",
+		ModelName = "SpottedEgg",
 		Price = 250,
 		PowerMultiplier = 1.15,
 		LuckBonus = 0.12,
@@ -25,6 +27,7 @@ EggsConfig.List = {
 	{
 		Id = "GoldenEgg",
 		Name = "Golden Egg",
+		ModelName = "GoldenEgg",
 		Price = 4000,
 		PowerMultiplier = 1.35,
 		LuckBonus = 0.28,
@@ -35,6 +38,7 @@ EggsConfig.List = {
 	{
 		Id = "CrystalEgg",
 		Name = "Crystal Egg",
+		ModelName = "CrystalEgg",
 		Price = 85000,
 		PowerMultiplier = 1.6,
 		LuckBonus = 0.5,
@@ -45,6 +49,7 @@ EggsConfig.List = {
 	{
 		Id = "ObsidianEgg",
 		Name = "Obsidian Egg",
+		ModelName = "ObsidianEgg",
 		Price = 2500000,
 		PowerMultiplier = 1.9,
 		LuckBonus = 0.8,
@@ -55,6 +60,7 @@ EggsConfig.List = {
 	{
 		Id = "DivineEgg",
 		Name = "Divine Egg",
+		ModelName = "DivineEgg",
 		Price = 100000000,
 		PowerMultiplier = 2.3,
 		LuckBonus = 1.25,

@@ -16,8 +16,47 @@ local RollFinish = Remotes:WaitForChild("Roll_Finish") :: RemoteFunction
 local RollController = {}
 local isRolling = false
 
-local function spawnEggVisual(eggId: string): BasePart
+local function attachTrail(targetPart: BasePart, accentColor: Color3)
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 1.5, 0)
+	a0.Parent = targetPart
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -1.5, 0)
+	a1.Parent = targetPart
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.55
+	trail.Color = ColorSequence.new(accentColor)
+	trail.Parent = targetPart
+end
+
+local function spawnEggVisual(eggId: string): Instance
 	local eggCfg = EggsConfig.Get(eggId)
+	local accent = if eggCfg then eggCfg.AccentColor else Color3.new(1, 1, 1)
+	local eggsFolder = ReplicatedStorage:FindFirstChild("Eggs")
+	local modelName = if eggCfg and eggCfg.ModelName then eggCfg.ModelName else eggId
+	local template = if eggsFolder then eggsFolder:FindFirstChild(modelName) else nil
+	if template and template:IsA("Model") then
+		local model = template:Clone()
+		model.Name = "RollingEgg"
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+			end
+		end
+		local anchor = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+		if anchor then
+			attachTrail(anchor, accent)
+		end
+		model.Parent = Workspace
+		return model
+	end
+
 	local part = Instance.new("Part")
 	part.Name = "RollingEgg"
 	part.Size = Vector3.new(4.2, 5.2, 4.2)
@@ -27,22 +66,49 @@ local function spawnEggVisual(eggId: string): BasePart
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = if eggCfg then eggCfg.Color else Color3.fromRGB(245, 240, 225)
 	part.Parent = Workspace
-
-	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, 1.5, 0)
-	a0.Parent = part
-	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -1.5, 0)
-	a1.Parent = part
-
-	local trail = Instance.new("Trail")
-	trail.Attachment0 = a0
-	trail.Attachment1 = a1
-	trail.Lifetime = 0.55
-	trail.Color = ColorSequence.new(if eggCfg then eggCfg.AccentColor else Color3.new(1, 1, 1))
-	trail.Parent = part
-
+	attachTrail(part, accent)
 	return part
+end
+
+local function setVisualCFrame(inst: Instance, cf: CFrame)
+	if inst:IsA("Model") then
+		inst:PivotTo(cf)
+	elseif inst:IsA("BasePart") then
+		inst.CFrame = cf
+	end
+end
+
+local function spawnHatchAnimal(pet: any, landingPos: Vector3, rarityColor: Color3): Model?
+	local animalsFolder = ReplicatedStorage:FindFirstChild("Animals")
+	local modelName = pet and pet.modelName
+	local tpl = if animalsFolder and typeof(modelName) == "string" then animalsFolder:FindFirstChild(modelName) else nil
+	if not (tpl and tpl:IsA("Model")) then
+		return nil
+	end
+	local model = tpl:Clone()
+	model.Name = "HatchRevealPet"
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+		elseif desc:IsA("AnimationController") then
+			desc:Destroy()
+		end
+	end
+	local _, sz = model:GetBoundingBox()
+	local maxDim = math.max(sz.X, sz.Y, sz.Z)
+	if maxDim > 0.05 then
+		model:ScaleTo(model:GetScale() * (5.2 / maxDim))
+	end
+	local hl = Instance.new("Highlight")
+	hl.FillColor = rarityColor
+	hl.FillTransparency = 0.72
+	hl.OutlineColor = rarityColor
+	hl.OutlineTransparency = 0.05
+	hl.Parent = model
+	model:PivotTo(CFrame.new(landingPos + Vector3.new(0, 2.8, 0)))
+	model.Parent = Workspace
+	return model
 end
 
 function RollController.Init(rootGui: ScreenGui)
@@ -156,7 +222,8 @@ function RollController.Init(rootGui: ScreenGui)
 		isRolling = true
 		skipRequested = false
 
-		local eggPart: BasePart? = nil
+		local eggVisual: Instance? = nil
+		local hatchPetVisual: Model? = nil
 		local cam = Workspace.CurrentCamera
 		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
 
@@ -167,7 +234,14 @@ function RollController.Init(rootGui: ScreenGui)
 				return
 			end
 
-			eggPart = spawnEggVisual(res.eggId)
+			local musicFolder = ReplicatedStorage:FindFirstChild("Music")
+			local throwSfx = if musicFolder then musicFolder:FindFirstChild("ThrowSequence") else nil
+			if throwSfx and throwSfx:IsA("Sound") then
+				throwSfx.Volume = 0.45
+				throwSfx:Play()
+			end
+
+			eggVisual = spawnEggVisual(res.eggId)
 			if cam then
 				cam.CameraType = Enum.CameraType.Scriptable
 			end
@@ -187,8 +261,8 @@ function RollController.Init(rootGui: ScreenGui)
 				local p1 = traj[i1]
 				local pos = p0.pos:Lerp(p1.pos, frac)
 				local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
-				if eggPart then
-					eggPart.CFrame = CFrame.new(pos) * CFrame.Angles(-rot, 0, 0)
+				if eggVisual then
+					setVisualCFrame(eggVisual, CFrame.new(pos) * CFrame.Angles(-rot, 0, 0))
 				end
 				if cam then
 					local camPos = pos + Vector3.new(14, 10, 20)
@@ -201,10 +275,12 @@ function RollController.Init(rootGui: ScreenGui)
 			end
 			skipBtn.Visible = false
 
+			local finalPos = Vector3.new(0, 1450, -65)
 			if #traj > 0 then
 				local finalPt = traj[#traj]
-				if eggPart then
-					eggPart.CFrame = CFrame.new(finalPt.pos) * CFrame.Angles(-finalPt.rotX, 0, 0)
+				finalPos = finalPt.pos
+				if eggVisual then
+					setVisualCFrame(eggVisual, CFrame.new(finalPt.pos) * CFrame.Angles(-finalPt.rotX, 0, 0))
 				end
 				if cam then
 					local camPos = finalPt.pos + Vector3.new(14, 10, 20)
@@ -218,13 +294,27 @@ function RollController.Init(rootGui: ScreenGui)
 				return
 			end
 
+			if eggVisual then
+				eggVisual:Destroy()
+				eggVisual = nil
+			end
+
 			local rar = RarityConfig.Get(res.pet.rarity)
+			hatchPetVisual = spawnHatchAnimal(res.pet, finalPos, rar.Color)
 			hatchTitle.Text = ("%s (%s)"):format(res.pet.name, res.pet.rarity)
 			hatchTitle.TextColor3 = rar.Color
 			local mutText = if res.pet.mutation ~= "None" then ("[%s] "):format(res.pet.mutation) else ""
 			hatchBody.Text = ("%sZone: %s\nIncome: $%s/s"):format(mutText, res.zoneName, NumberFormat.Format(res.pet.finalIncome))
 			hatchCard.Visible = true
-			task.wait(2.4)
+
+			local revealStart = os.clock()
+			while os.clock() - revealStart < 2.4 do
+				local t = os.clock() - revealStart
+				if hatchPetVisual then
+					hatchPetVisual:PivotTo(CFrame.new(finalPos + Vector3.new(0, 3.0 + 0.35 * math.sin(t * 4), 0)) * CFrame.Angles(0, t * 2.2, 0))
+				end
+				RunService.RenderStepped:Wait()
+			end
 		end)
 
 		if not ok then
@@ -234,8 +324,11 @@ function RollController.Init(rootGui: ScreenGui)
 
 		skipBtn.Visible = false
 		hatchCard.Visible = false
-		if eggPart then
-			eggPart:Destroy()
+		if eggVisual then
+			eggVisual:Destroy()
+		end
+		if hatchPetVisual then
+			hatchPetVisual:Destroy()
 		end
 		if cam then
 			cam.CameraType = prevCamType

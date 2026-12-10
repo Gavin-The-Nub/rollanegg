@@ -16,6 +16,118 @@ local playerData: any = nil
 local plotOwners: { [number]: Player? } = {} -- [plotIndex] = Player
 local playerPlots: { [number]: number } = {} -- [userId] = plotIndex
 
+local function applyMutationVisuals(model: Model, mutation: string, mutCfg: any)
+	if mutation == "None" then
+		return
+	end
+	local hl = Instance.new("Highlight")
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = mutCfg.Color
+	hl.FillTransparency = 0.72
+	hl.OutlineColor = mutCfg.Color
+	hl.OutlineTransparency = 0.1
+	hl.Parent = model
+
+	local mutTextures = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("MutationTextures") else nil
+	local texName = if mutation == "Void" then "Ruby" else mutation
+	local texTemplate = if mutTextures then mutTextures:FindFirstChild(texName) else nil
+	if texTemplate and texTemplate:IsA("Texture") then
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("BasePart") and desc.Transparency < 0.99 then
+				for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+					local t = texTemplate:Clone()
+					t.Face = face
+					t.Transparency = 0.55
+					t.Parent = desc
+				end
+			end
+		end
+	end
+end
+
+local function buildPetVisual(pad: BasePart, pet: any): Model
+	local petCfg = PetsConfig.Get(pet.petId)
+	local rarCfg = RarityConfig.Get(pet.rarity)
+	local mutCfg = MutationsConfig.Get(pet.mutation)
+	local modelName = pet.modelName or (if petCfg then petCfg.ModelName else nil)
+	local animalsFolder = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("Animals") else nil
+	local template = if animalsFolder and typeof(modelName) == "string" then animalsFolder:FindFirstChild(modelName) else nil
+
+	local model: Model
+	local anchorPart: BasePart
+	local topOffset = 3.2
+
+	if template and template:IsA("Model") then
+		model = template:Clone()
+		model.Name = "PetVisual"
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+			elseif desc:IsA("AnimationController") then
+				desc:Destroy()
+			end
+		end
+		local _, rawSize = model:GetBoundingBox()
+		local maxDim = math.max(rawSize.X, rawSize.Y, rawSize.Z)
+		if maxDim > 0.05 then
+			model:ScaleTo(model:GetScale() * (4.0 / maxDim))
+		end
+		local boxCf, boxSize = model:GetBoundingBox()
+		local curPivot = model:GetPivot()
+		local bottomY = boxCf.Position.Y - boxSize.Y * 0.5
+		local targetBottomY = pad.Position.Y + (pad.Size.Y * 0.5)
+		local delta = Vector3.new(pad.Position.X - boxCf.Position.X, targetBottomY - bottomY, pad.Position.Z - boxCf.Position.Z)
+		model:PivotTo(CFrame.new(curPivot.Position + delta) * (curPivot - curPivot.Position))
+		applyMutationVisuals(model, pet.mutation or "None", mutCfg)
+
+		local chosen: BasePart? = model.PrimaryPart
+		if not chosen then
+			chosen = model:FindFirstChildWhichIsA("BasePart", true)
+		end
+		assert(chosen ~= nil, "Cloned Animal model missing BasePart")
+		anchorPart = chosen
+		topOffset = (boxCf.Position.Y + boxSize.Y * 0.5 + delta.Y) - anchorPart.Position.Y + 1.8
+	else
+		model = Instance.new("Model")
+		model.Name = "PetVisual"
+
+		local body = Instance.new("Part")
+		body.Name = "Body"
+		body.Size = Vector3.new(3.2, 3.2, 3.2)
+		body.Shape = Enum.PartType.Ball
+		body.Anchored = true
+		body.CanCollide = false
+		body.Material = if pet.mutation ~= "None" then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		body.Color = if pet.mutation ~= "None" then mutCfg.Color elseif petCfg then petCfg.Color else rarCfg.Color
+		body.CFrame = pad.CFrame + Vector3.new(0, 2.2, 0)
+		body.Parent = model
+		anchorPart = body
+	end
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(150, 52)
+	bb.StudsOffset = Vector3.new(0, topOffset, 0)
+	bb.AlwaysOnTop = false
+	bb.Parent = anchorPart
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.TextScaled = true
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextColor3 = rarCfg.Color
+	lbl.TextStrokeTransparency = 0.2
+	local prefix = if pet.mutation ~= "None" then ("[" .. pet.mutation .. "] ") else ""
+	lbl.Text = ("%s%s\n$%s/s"):format(prefix, pet.name, NumberFormat.Format(pet.finalIncome or 0))
+	lbl.Parent = bb
+
+	model.Parent = pad
+	return model
+end
+
 function PlotService.Init(dataService: any)
 	playerData = dataService
 end
@@ -107,42 +219,7 @@ local function refreshPlotVisuals(player: Player)
 			local uid = data.PlacedPets[tostring(idx)]
 			local pet = if uid then data.PetInventory[uid] else nil
 			if unlocked and pet then
-				local petCfg = PetsConfig.Get(pet.petId)
-				local rarCfg = RarityConfig.Get(pet.rarity)
-				local mutCfg = MutationsConfig.Get(pet.mutation)
-
-				local model = Instance.new("Model")
-				model.Name = "PetVisual"
-
-				local body = Instance.new("Part")
-				body.Name = "Body"
-				body.Size = Vector3.new(3.2, 3.2, 3.2)
-				body.Shape = Enum.PartType.Ball
-				body.Anchored = true
-				body.CanCollide = false
-				body.Material = if pet.mutation ~= "None" then Enum.Material.Neon else Enum.Material.SmoothPlastic
-				body.Color = if pet.mutation ~= "None" then mutCfg.Color elseif petCfg then petCfg.Color else rarCfg.Color
-				body.CFrame = pad.CFrame + Vector3.new(0, 2.2, 0)
-				body.Parent = model
-
-				local bb = Instance.new("BillboardGui")
-				bb.Size = UDim2.fromOffset(140, 48)
-				bb.StudsOffset = Vector3.new(0, 3.2, 0)
-				bb.AlwaysOnTop = false
-				bb.Parent = body
-
-				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.fromScale(1, 1)
-				lbl.BackgroundTransparency = 1
-				lbl.TextScaled = true
-				lbl.Font = Enum.Font.GothamBold
-				lbl.TextColor3 = rarCfg.Color
-				lbl.TextStrokeTransparency = 0.2
-				local prefix = if pet.mutation ~= "None" then ("[" .. pet.mutation .. "] ") else ""
-				lbl.Text = ("%s%s\n$%s/s"):format(prefix, pet.name, NumberFormat.Format(pet.finalIncome or 0))
-				lbl.Parent = bb
-
-				model.Parent = pad
+				buildPetVisual(pad, pet)
 			end
 		end
 	end

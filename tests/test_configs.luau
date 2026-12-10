@@ -108,6 +108,9 @@ Runner.assertEq(cfg.LevelConfig.LevelForDistance(cfg.LevelConfig.ThrowPowerForLe
 -- 4. Eggs, Stands, Fence, Pets configs valid
 Runner.assertTrue(#cfg.EggsConfig.List >= 6, "At least 6 eggs")
 Runner.assertEq(cfg.EggsConfig.Get("BasicEgg").Price, 25, "BasicEgg price is 25")
+for _, egg in ipairs(cfg.EggsConfig.List) do
+	Runner.assertTrue(typeof(egg.ModelName) == "string" and #egg.ModelName > 0, "Egg has ModelName: " .. tostring(egg.Id))
+end
 Runner.assertTrue(cfg.StandsConfig.Count() >= 10, "At least 10 stands")
 Runner.assertEq(cfg.StandsConfig.Get(1).Name, "Wooden Bar", "First stand is Wooden Bar")
 Runner.assertEq(cfg.FenceConfig.SlotsFor(0), cfg.GameConfig.BasePetSlots, "Base slots match GameConfig")
@@ -115,5 +118,8 @@ Runner.assertTrue(cfg.FenceConfig.SlotsFor(1) > cfg.GameConfig.BasePetSlots, "Up
 Runner.assertEq(cfg.FenceConfig.MaxLevel(), #cfg.FenceConfig.Upgrades, "MaxLevel matches Upgrades length")
 Runner.assertEq(cfg.FenceConfig.Get(1).Slots, 10, "Fence level 1 has 10 slots")
 Runner.assertTrue(cfg.PetsConfig.Get("Forest_Snail") ~= nil, "Forest_Snail exists")
+for petId, pet in pairs(cfg.PetsConfig.List) do
+	Runner.assertTrue(typeof(pet.ModelName) == "string" and #pet.ModelName > 0, "Pet has ModelName: " .. tostring(petId))
+end
 
 print("ALL CONFIG TESTS PASSED")

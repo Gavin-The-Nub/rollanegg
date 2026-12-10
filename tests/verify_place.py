@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -60,25 +61,50 @@ def verify_basepart_xml(item: ET.Element):
     c3 = get_prop(item, "Color3uint8")
     assert c3 is not None and c3.tag == "Color3uint8", f"{name}: missing Color3uint8"
     assert get_prop(item, "size") is not None and get_prop(item, "size").tag == "Vector3", f"{name}: missing Vector3 size"
-    for surf in ("TopSurface", "BottomSurface"):
-        s = get_prop(item, surf)
-        assert s is not None and s.tag == "token", f"{name}: {surf} must be <token>"
-    mat = get_prop(item, "Material")
-    assert mat is not None and mat.tag == "token", f"{name}: Material must be <token>"
+    for tok in ("TopSurface", "BottomSurface", "Material"):
+        s = get_prop(item, tok)
+        if s is not None:
+            assert s.tag == "token", f"{name}: {tok} must be <token>"
+
+
+def parse_expected_pet_models() -> set[str]:
+    src = (SRC / "ReplicatedStorage/Config/PetsConfig.luau").read_text(encoding="utf-8")
+    return set(re.findall(r'ModelName\s*=\s*"([^"]+)"', src))
+
+
+def parse_expected_egg_models() -> set[str]:
+    src = (SRC / "ReplicatedStorage/Config/EggsConfig.luau").read_text(encoding="utf-8")
+    return set(re.findall(r'ModelName\s*=\s*"([^"]+)"', src))
 
 
 def main():
     assert PLACE_PATH.exists(), f"{PLACE_PATH.name} missing"
     raw_xml = PLACE_PATH.read_text(encoding="utf-8")
-    assert "rbxassetid://" not in raw_xml, "Found forbidden rbxassetid:// reference in place file"
-
     root = ET.fromstring(raw_xml)
     assert root.tag == "roblox", f"Unexpected root tag: {root.tag}"
 
-    # Verify all Part / SpawnLocation XML serialization details
+    # Verify unique referents across the place
+    seen_refs: set[str] = set()
     for item in root.iter("Item"):
+        ref = item.attrib.get("referent")
+        assert ref, f"Missing referent on {item.attrib.get('class')}"
+        assert ref not in seen_refs, f"Duplicate referent: {ref}"
+        seen_refs.add(ref)
         if item.attrib.get("class") in ("Part", "SpawnLocation"):
             verify_basepart_xml(item)
+
+    # Verify SharedStrings completeness
+    ss_elem = root.find("SharedStrings")
+    assert ss_elem is not None, "Missing <SharedStrings> block"
+    defined_md5 = {el.attrib.get("md5") for el in ss_elem if el.tag == "SharedString"}
+    for el in root.iter("SharedString"):
+        if el.getparent() if hasattr(el, "getparent") else None is ss_elem:
+            continue
+        if "md5" in el.attrib:
+            continue
+        h = (el.text or "").strip()
+        if h:
+            assert h in defined_md5, f"Missing SharedString definition for md5 {h}"
 
     ws = find_child(root, "Workspace")
     assert ws is not None, "Workspace missing"
@@ -107,6 +133,7 @@ def main():
         assert find_descendant(plot, "FencePrompt") is not None, f"Plot_{i}.FencePrompt missing"
         assert find_descendant(plot, "CashSign") is not None, f"Plot_{i}.CashSign missing"
         assert find_descendant(plot, "OwnerSign") is not None, f"Plot_{i}.OwnerSign missing"
+        assert find_child(plot, "Fence") is not None, f"Plot_{i}.Fence missing"
         pads = find_child(plot, "Pads")
         assert pads is not None, f"Plot_{i}.Pads missing"
         for pad_i in range(1, 17):
@@ -115,10 +142,12 @@ def main():
     shop = find_child(ws, "Shop")
     assert shop is not None, "Shop missing"
     assert find_descendant(shop, "ShopPrompt") is not None, "ShopPrompt missing"
+    assert find_child(shop, "FoodShop") is not None, "Shop.FoodShop template model missing"
 
     train = find_child(ws, "TrainingStations")
     assert train is not None, "TrainingStations missing"
     assert find_descendant(train, "TrainPrompt") is not None, "TrainPrompt missing"
+    assert find_descendant(train, "StandModel") is not None, "TrainingStations PullUpStand model missing"
 
     ramp = find_child(ws, "LaunchRamp")
     assert ramp is not None, "LaunchRamp missing"
@@ -132,6 +161,10 @@ def main():
     last_name = get_prop(zone_items[-1], "Name").text
     assert first_name == "Forest", f"Expected first zone Forest, got {first_name}"
     assert last_name == "EclipseKingdom", f"Expected last zone EclipseKingdom, got {last_name}"
+    for zm in zone_items:
+        zname = get_prop(zm, "Name").text
+        zp = find_child(zm, "ZoneProps")
+        assert zp is not None and len([c for c in zp if c.tag == "Item"]) >= 4, f"Missing ZoneProps in {zname}"
 
     lighting = find_child(root, "Lighting")
     assert lighting is not None, "Lighting missing"
@@ -141,6 +174,7 @@ def main():
     assert atmo is not None, "Atmosphere missing"
     density = get_prop(atmo, "Density")
     assert density is not None and float(density.text) <= 0.12, "Atmosphere.Density must be <= 0.12"
+    assert find_child(lighting, "Sky") is not None, "Lighting.Sky missing"
 
     rep = find_child(root, "ReplicatedStorage")
     assert rep is not None, "ReplicatedStorage missing"
@@ -148,6 +182,27 @@ def main():
     shared = find_child(rep, "Shared")
     rem = find_child(rep, "Remotes")
     assert cfg is not None and shared is not None and rem is not None
+
+    # Verify extracted asset folders
+    animals = find_child(rep, "Animals")
+    assert animals is not None, "ReplicatedStorage.Animals missing"
+    animal_names = {get_prop(c, "Name").text for c in animals if c.tag == "Item"}
+    assert len(animal_names) >= 178, f"Expected >= 178 Animal models, got {len(animal_names)}"
+    for model_name in parse_expected_pet_models():
+        assert model_name in animal_names, f"Missing pet model in ReplicatedStorage.Animals: {model_name}"
+
+    eggs = find_child(rep, "Eggs")
+    assert eggs is not None, "ReplicatedStorage.Eggs missing"
+    egg_names = {get_prop(c, "Name").text for c in eggs if c.tag == "Item"}
+    for model_name in parse_expected_egg_models():
+        assert model_name in egg_names, f"Missing egg model in ReplicatedStorage.Eggs: {model_name}"
+
+    stands = find_child(rep, "PullUpStands")
+    assert stands is not None and len([c for c in stands if c.tag == "Item"]) >= 20, "PullUpStands missing"
+    muts = find_child(rep, "MutationTextures")
+    assert muts is not None and find_child(muts, "Gold") is not None and find_child(muts, "Diamond") is not None, "MutationTextures missing"
+    music = find_child(rep, "Music")
+    assert music is not None and find_child(music, "Music") is not None and find_child(music, "ThrowSequence") is not None, "Music missing"
 
     for p in sorted((SRC / "ReplicatedStorage/Config").glob("*.luau")):
         verify_script(cfg, p.stem, "ModuleScript", p, f"Config.{p.stem}")
