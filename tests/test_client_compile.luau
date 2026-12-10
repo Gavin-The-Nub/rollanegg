@@ -153,4 +153,7 @@ local plotSrc = fs.readFile(CLIENT_DIR .. "/PlotController.luau")
 Runner.assertTrue(string.find(plotSrc, "Plot_UpgradeStand", 1, true) ~= nil, "PlotController must reference Plot_UpgradeStand")
 Runner.assertTrue(string.find(plotSrc, "LocalTransparencyModifier", 1, true) ~= nil, "PlotController must reference LocalTransparencyModifier")
 
+local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
+Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
+
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

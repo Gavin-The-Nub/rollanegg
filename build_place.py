@@ -996,17 +996,17 @@ def build():
                 transform_subtree(
                     sign,
                     src_origin=(sign_cx, sign_min_y, sign_cz),
-                    dst_origin=(px + 10.5, float(py), pz - 14.0),
+                    dst_origin=(px + 10.5, float(py), pz - 12.5),
                     force_anchored=True,
                 )
             face = find_child(sign, "Face")
             if face is not None:
                 for ch in list(face):
-                    if ch.tag == "Item" and ch.attrib.get("class") == "ProximityPrompt":
+                    if ch.tag == "Item" and ch.attrib.get("class") in ("ProximityPrompt", "Attachment"):
                         face.remove(ch)
                     elif ch.tag == "Item":
                         for sub in list(ch):
-                            if sub.tag == "Item" and sub.attrib.get("class") == "ProximityPrompt":
+                            if sub.tag == "Item" and sub.attrib.get("class") in ("ProximityPrompt", "Attachment"):
                                 ch.remove(sub)
                 face.append(make_prompt("FencePrompt", "Upgrade Slots", "Plot Upgrade", 12.0))
                 face.append(make_plot_upgrade_gui())
@@ -1026,10 +1026,16 @@ def build():
                     transform_subtree(
                         training_spot,
                         src_origin=(ts_cf[0], ts_cf[1], ts_cf[2]),
-                        dst_origin=(px - 8.5, py + 0.15, pz - 12.5),
+                        dst_origin=(px - 8.5, py + 0.15, pz - 11.5),
                         force_anchored=True,
                         force_can_collide=False,
                     )
+                for parent_el in list(training_spot.iter("Item")):
+                    for ch in list(parent_el):
+                        if ch.tag == "Item" and ch.attrib.get("class") in (
+                            "ProximityPrompt", "Script", "LocalScript", "ModuleScript"
+                        ):
+                            parent_el.remove(ch)
                 training_spot.append(make_prompt("TrainPrompt", "Train", "Training Stand", 12.0))
 
                 if upgrade_btn is not None:
@@ -1038,7 +1044,7 @@ def build():
                         transform_subtree(
                             upgrade_btn,
                             src_origin=(ub_cf[0], ub_cf[1], ub_cf[2]),
-                            dst_origin=(px - 8.5, py + 0.2, pz - 20.0),
+                            dst_origin=(px - 8.5, py + 0.2, pz - 18.0),
                             force_anchored=True,
                         )
                     for ch in list(upgrade_btn):
@@ -1075,7 +1081,7 @@ def build():
                     transform_subtree(
                         stand_clone,
                         src_origin=(scx, st_b[2], scz),
-                        dst_origin=(px - 8.5, py + 0.3, pz - 12.5),
+                        dst_origin=(px - 8.5, py + 0.3, pz - 11.5),
                         scale_xyz=(1.2, 1.2, 1.2),
                         force_anchored=True,
                     )
@@ -1085,6 +1091,9 @@ def build():
                         if part.attrib.get("class") in ("Part", "WedgePart", "MeshPart", "UnionOperation"):
                             set_prop(part, "bool", "CanCollide", "false")
                 stand_model.append(stand_clone)
+            for ch in list(training_area):
+                if ch.tag == "Item" and ch.attrib.get("class") == "Model" and get_name(ch) == "StandModel":
+                    training_area.remove(ch)
             training_area.append(stand_model)
             pm.append(training_area)
 

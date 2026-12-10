@@ -21,9 +21,6 @@
       "Shop": {
         "$path": "build/Shop.rbxmx"
       },
-      "TrainingStations": {
-        "$path": "build/TrainingStations.rbxmx"
-      },
       "Plots": {
         "$path": "build/Plots.rbxmx"
       },

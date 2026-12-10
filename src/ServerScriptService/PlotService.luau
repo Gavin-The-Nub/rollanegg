@@ -104,10 +104,6 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 	return model
 end
 
-function PlotService.Init(dataService: any)
-	playerData = dataService
-end
-
 local function isValidPadIndex(padIndex: any): boolean
 	return typeof(padIndex) == "number"
 		and padIndex == padIndex
@@ -171,6 +167,9 @@ end
 local function isDescendantOfFolder(inst: any, ancestor: any): boolean
 	if not ancestor then
 		return false
+	end
+	if inst == ancestor then
+		return true
 	end
 	if typeof(inst.IsDescendantOf) == "function" then
 		return inst:IsDescendantOf(ancestor)
@@ -259,6 +258,20 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	end
 
 	clone.Parent = standModel
+end
+
+function PlotService.Init(dataService: any)
+	playerData = dataService
+	local plotsFolder = Workspace:FindFirstChild("Plots")
+	if plotsFolder and typeof((plotsFolder :: any).GetChildren) == "function" then
+		for _, plotModel in ipairs(plotsFolder:GetChildren()) do
+			local idx = tonumber(string.match(plotModel.Name, "^Plot_(%d+)$"))
+			if idx and plotOwners[idx] == nil then
+				setPlotAttributes(plotModel, 0, 1, 0)
+				refreshStandModel(plotModel, nil)
+			end
+		end
+	end
 end
 
 local function refreshUpgradeDisplays(plotModel: Instance, data: any)

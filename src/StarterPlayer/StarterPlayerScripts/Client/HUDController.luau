@@ -8,7 +8,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local AreasConfig = require(Config:WaitForChild("AreasConfig"))
 local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
-local StandsConfig = require(Config:WaitForChild("StandsConfig"))
 local IconImages = require(Config:WaitForChild("IconImages"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
@@ -707,19 +706,13 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		end
 		popPlotLbl.Text = "Plot Income: $" .. NumberFormat.Format(perSec) .. "/s"
 
-		-- Shop badge when player can afford an unowned Trail or Training Bar
+		-- Shop badge when player can afford an unowned Trail
 		local ownedTrails = data.OwnedTrails or {}
 		local canBuyUpgrade = false
 		for _, t in ipairs(TrailsConfig.List) do
 			if t.Price > 0 and money >= t.Price and ownedTrails[t.Id] ~= true then
 				canBuyUpgrade = true
 				break
-			end
-		end
-		if not canBuyUpgrade then
-			local nextStand = StandsConfig.Get((data.OwnedBar or 1) + 1)
-			if nextStand and money >= nextStand.Price then
-				canBuyUpgrade = true
 			end
 		end
 		shopBadge.Visible = canBuyUpgrade

@@ -137,6 +137,11 @@ def main():
         assert find_descendant(plot, "ClaimPad") is None, f"Plot_{i}.ClaimPad should be removed"
         assert find_descendant(plot, "ClaimPrompt") is None, f"Plot_{i}.ClaimPrompt should be removed"
         assert find_child(plot, "PlotUpgradeSign") is not None, f"Plot_{i}.PlotUpgradeSign missing"
+        sign_face = find_child(find_child(plot, "PlotUpgradeSign"), "Face")
+        assert sign_face is not None, f"Plot_{i}.PlotUpgradeSign.Face missing"
+        assert not any(el.attrib.get("class") == "Attachment" for el in sign_face.iter("Item")), (
+            f"Plot_{i}.PlotUpgradeSign.Face must not contain Attachment (e.g. UpgradePromptSpot)"
+        )
         assert find_descendant(plot, "FencePrompt") is not None, f"Plot_{i}.FencePrompt missing"
         plot_gui = find_descendant(plot, "PlotUpgradeGui")
         assert plot_gui is not None, f"Plot_{i}.PlotUpgradeGui missing"
@@ -144,10 +149,17 @@ def main():
             assert find_descendant(plot_gui, gui_lbl) is not None, f"Plot_{i}.PlotUpgradeGui.{gui_lbl} missing"
         training_area = find_child(plot, "TrainingArea")
         assert training_area is not None, f"Plot_{i}.TrainingArea missing"
-        assert find_descendant(training_area, "TrainingSpot") is not None, f"Plot_{i}.TrainingArea.TrainingSpot missing"
+        training_spot = find_descendant(training_area, "TrainingSpot")
+        assert training_spot is not None, f"Plot_{i}.TrainingArea.TrainingSpot missing"
         assert find_descendant(training_area, "TrainPrompt") is not None, f"Plot_{i}.TrainingArea.TrainPrompt missing"
         assert find_descendant(training_area, "StandModel") is not None, f"Plot_{i}.TrainingArea.StandModel missing"
-        assert find_child(training_area, "UpgradeButton") is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
+        upgrade_btn = find_child(training_area, "UpgradeButton")
+        assert upgrade_btn is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
+        floor_z = float(get_prop(floor, "CFrame").find("Z").text)
+        ub_z = float(get_prop(upgrade_btn, "CFrame").find("Z").text)
+        ts_z = float(get_prop(training_spot, "CFrame").find("Z").text)
+        assert abs(ub_z - (floor_z - 18.0)) < 0.1, f"Plot_{i}.UpgradeButton Z={ub_z} expected {floor_z - 18.0}"
+        assert abs(ts_z - (floor_z - 11.5)) < 0.1, f"Plot_{i}.TrainingSpot Z={ts_z} expected {floor_z - 11.5}"
         assert find_descendant(training_area, "UpgradeStandPrompt") is not None, f"Plot_{i}.TrainingArea.UpgradeStandPrompt missing"
         assert find_descendant(training_area, "PriceBillboard") is not None, f"Plot_{i}.TrainingArea.PriceBillboard missing"
         assert find_descendant(plot, "CashSign") is None, f"Plot_{i}.CashSign should be removed"

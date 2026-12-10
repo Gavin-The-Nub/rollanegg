@@ -729,7 +729,7 @@ local function makeMockPlot(idx: number)
 	return plot
 end
 
-local function makeMockStandTemplate(standName: string)
+local function makeMockStandTemplate(standName: string, singlePartBar: boolean?)
 	local function buildClone()
 		local clone = makeMockInstance("Model", standName)
 		local frameFolder = makeMockInstance("Folder", "Frame")
@@ -739,12 +739,19 @@ local function makeMockStandTemplate(standName: string)
 		framePart.CanCollide = false
 		framePart.Parent = frameFolder
 
-		local barFolder = makeMockInstance("Folder", "Bar")
-		barFolder.Parent = clone
-		local barPart = makeMockInstance("Part", "Main")
-		barPart.Anchored = false
-		barPart.CanCollide = true
-		barPart.Parent = barFolder
+		if singlePartBar then
+			local barPart = makeMockInstance("Part", "Bar")
+			barPart.Anchored = false
+			barPart.CanCollide = true
+			barPart.Parent = clone
+		else
+			local barFolder = makeMockInstance("Folder", "Bar")
+			barFolder.Parent = clone
+			local barPart = makeMockInstance("Part", "Main")
+			barPart.Anchored = false
+			barPart.CanCollide = true
+			barPart.Parent = barFolder
+		end
 
 		local prompt = makeMockInstance("ProximityPrompt", "OldPrompt")
 		prompt.Parent = clone
@@ -776,11 +783,14 @@ local function makeMockStandTemplate(standName: string)
 end
 
 pullUpStandsFolder._children["1"] = makeMockStandTemplate("1")
-pullUpStandsFolder._children["2"] = makeMockStandTemplate("2")
+pullUpStandsFolder._children["2"] = makeMockStandTemplate("2", true)
 pullUpStandsFolder._children["58"] = makeMockStandTemplate("58")
 
 local standPlot1 = makeMockPlot(1)
+local bakedDummy = makeMockInstance("Model", "BakedStand")
+bakedDummy.Parent = { _children = standPlot1._standModelChildren }
 local standPlotsFolder = {
+	GetChildren = function() return { standPlot1 } end,
 	FindFirstChild = function(_, n: string)
 		if n == "Plot_1" then return standPlot1 end
 		return nil
@@ -818,6 +828,10 @@ local standPlotSvc = Runner.loadLuau("src/ServerScriptService/PlotService.luau",
 	},
 })
 standPlotSvc.Init(standPDS)
+Runner.assertEq(#standPlot1._standModelChildren, 0, "Init clears StandModel on unowned plots")
+Runner.assertEq(standPlot1._attrs.OwnerUserId, 0, "Init sets unowned plot OwnerUserId = 0")
+Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "Init sets unowned plot OwnedBar = 1")
+Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "Init sets unowned plot FenceLevel = 0")
 
 local standPlr = { UserId = 909, Name = "StandTester" }
 local standData = standPDS.LoadPlayer(standPlr)
@@ -856,6 +870,8 @@ Runner.assertEq(standPlot1._attrs.OwnedBar, 2, "RefreshPlayer updates OwnedBar a
 Runner.assertEq(standPlot1._attrs.FenceLevel, 1, "RefreshPlayer updates FenceLevel attribute to 1")
 Runner.assertEq(#standPlot1._standModelChildren, 1, "StandModel swaps cleanly without duplicating children")
 Runner.assertEq(standPlot1._standModelChildren[1].Name, "2", "StandModel swapped to PullUpStands['2']")
+local singleBarPart = standPlot1._standModelChildren[1]:FindFirstChild("Bar", true)
+Runner.assertEq(singleBarPart.CanCollide, false, "Single-part Bar BasePart CanCollide = false")
 Runner.assertEq(standPlot1._curSlotsLbl.Text, "10", "PlotUpgradeGui CurSlots updated to 10")
 Runner.assertEq(standPlot1._nextSlotsLbl.Text, "12", "PlotUpgradeGui NextSlots updated to 12")
 Runner.assertEq(standPlot1._signPriceLbl.Text, "▲ $250K", "PlotUpgradeGui PriceText updated to ▲ $250K")

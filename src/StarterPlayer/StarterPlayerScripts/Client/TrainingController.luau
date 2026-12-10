@@ -467,6 +467,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 				if active and char and char.Parent then
 					local plotModel = findPlotForPlayer(otherPlayer)
 					if not plotModel then
+						stopRemoteTrainer(otherPlayer)
 						continue
 					end
 					local entry = remoteTrainers[otherPlayer]
