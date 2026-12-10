@@ -383,16 +383,32 @@ Runner.assertEq(#emittedBonuses, 1, "Bonus emitter fired once")
 Runner.assertEq(emittedBonuses[1].id, spawnRes.id, "Emitted id matches returned id")
 Runner.assertNear(emittedBonuses[1].expiresAt, fakeNow + 5, 1e-4, "Bonus expires in Lifetime (5s)")
 
+-- Repeated SetTrainingState(true) while already active preserves pending bonus
+local repeatOnRes = TrainingService.SetTrainingState(trainPlr, true)
+Runner.assertEq(repeatOnRes.ok, true, "Repeated SetTrainingState(true) succeeds")
+Runner.assertEq(repeatOnRes.isTraining, true, "Repeated SetTrainingState(true) returns isTraining = true")
+Runner.assertEq(attrState.IsTraining, true, "Repeated SetTrainingState(true) keeps IsTraining true")
+
 -- Wrong bonusId rejected
 local wrongIdRes = TrainingService.ClaimTapBonus(trainPlr, (spawnRes.id :: number) + 99)
 Runner.assertEq(wrongIdRes.ok, false, "Rejects mismatched bonusId")
 
 -- Valid claim grants ExtraReps (1) * XpPerRep (4) = 4 XP and sets DoubleRepAt
 local claimRes = TrainingService.ClaimTapBonus(trainPlr, spawnRes.id)
-Runner.assertEq(claimRes.ok, true, "ClaimTapBonus succeeds with valid id")
+Runner.assertEq(claimRes.ok, true, "ClaimTapBonus succeeds with valid id even after repeated SetTrainingState(true)")
 Runner.assertEq(claimRes.extraReps, 1, "Returns ExtraReps = 1")
 Runner.assertEq(claimRes.xpGained, 4, "Grants 4 bonus XP for bar 3")
 Runner.assertEq(attrState.DoubleRepAt, fakeNow, "Sets DoubleRepAt attribute to server time")
+
+-- ClaimTapBonus leveling up when XP crosses level threshold
+trainData.Level = 1
+trainData.Xp = LevelConfig.XpForLevel(1) - 1
+local lvlSpawn = TrainingService.SpawnTapBonusForPlayer(trainPlr)
+Runner.assertEq(lvlSpawn.ok, true, "Spawns bonus for level-up test")
+local lvlClaim = TrainingService.ClaimTapBonus(trainPlr, lvlSpawn.id)
+Runner.assertEq(lvlClaim.ok, true, "ClaimTapBonus succeeds on level-up")
+Runner.assertEq(lvlClaim.leveledUp, true, "ClaimTapBonus sets leveledUp = true when crossing threshold")
+Runner.assertTrue((lvlClaim.newLevel :: number) > 1, "ClaimTapBonus increments newLevel > 1")
 
 -- Duplicate claim rejected
 local dupClaim = TrainingService.ClaimTapBonus(trainPlr, spawnRes.id)
@@ -412,6 +428,20 @@ Runner.assertEq(stopSpawn.ok, true, "Spawns third bonus")
 TrainingService.SetTrainingState(trainPlr, false)
 Runner.assertEq(attrState.DoubleRepAt, nil, "Stopping training clears DoubleRepAt")
 Runner.assertEq(TrainingService.ClaimTapBonus(trainPlr, stopSpawn.id).ok, false, "Stopping training invalidates pending bonus")
+
+-- ClearPlayer invalidates active bonus and resets DoubleRepAt to nil
+TrainingService.SetTrainingState(trainPlr, true)
+local clearClaimSpawn = TrainingService.SpawnTapBonusForPlayer(trainPlr)
+Runner.assertEq(clearClaimSpawn.ok, true, "Spawns bonus before ClearPlayer test")
+local clearClaimRes = TrainingService.ClaimTapBonus(trainPlr, clearClaimSpawn.id)
+Runner.assertEq(clearClaimRes.ok, true, "Claims bonus to populate DoubleRepAt")
+Runner.assertTrue(attrState.DoubleRepAt ~= nil, "DoubleRepAt is non-nil before ClearPlayer")
+local clearPendingSpawn = TrainingService.SpawnTapBonusForPlayer(trainPlr)
+Runner.assertEq(clearPendingSpawn.ok, true, "Spawns pending bonus before ClearPlayer")
+TrainingService.ClearPlayer(trainPlr)
+Runner.assertEq(attrState.DoubleRepAt, nil, "ClearPlayer resets DoubleRepAt to nil")
+Runner.assertEq(attrState.IsTraining, false, "ClearPlayer resets IsTraining to false")
+Runner.assertEq(TrainingService.ClaimTapBonus(trainPlr, clearPendingSpawn.id).ok, false, "ClearPlayer invalidates active bonus")
 
 TrainingService.SetTimeProvider(nil)
 TrainingService.SetBonusEmitter(nil)

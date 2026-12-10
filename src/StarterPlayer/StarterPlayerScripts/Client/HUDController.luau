@@ -547,6 +547,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	hotbar.AnchorPoint = Vector2.new(0.5, 1)
 	hotbar.BackgroundTransparency = 1
 	hotbar.Parent = hudRoot
+	hotbar.Visible = ClientState.HotbarVisible
 
 	ClientState.OnHotbarVisibilityChanged(function(visible: boolean)
 		hotbar.Visible = visible

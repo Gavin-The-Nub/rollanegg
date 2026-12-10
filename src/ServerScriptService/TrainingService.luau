@@ -137,6 +137,12 @@ function TrainingService.SetTrainingState(player: Player, active: any)
 		return { ok = false, error = "Profile not loaded" }
 	end
 	local uid = player.UserId
+	if active == true and trainingActive[uid] == true then
+		if typeof((player :: any).SetAttribute) == "function" then
+			player:SetAttribute("IsTraining", true)
+		end
+		return { ok = true, isTraining = true }
+	end
 	trainingActive[uid] = active
 	bonusTokens[uid] = (bonusTokens[uid] or 0) + 1
 	activeBonuses[uid] = nil
@@ -164,7 +170,7 @@ function TrainingService.SpawnTapBonusForPlayer(player: Player)
 		return { ok = false, error = "Not training" }
 	end
 	local tapCfg = GameConfig.Training and GameConfig.Training.TapBonus
-	local lifetime = if tapCfg then tapCfg.Lifetime else 5
+	local lifetime = (tapCfg and tapCfg.Lifetime) or 5
 	nextBonusId += 1
 	local id = nextBonusId
 	local expiresAt = getServerNow() + lifetime
@@ -212,8 +218,8 @@ function TrainingService.ClaimTapBonus(player: Player, bonusId: any)
 
 	local trainCfg = GameConfig.Training
 	local tapCfg = if trainCfg then trainCfg.TapBonus else nil
-	local extraReps = if tapCfg then tapCfg.ExtraReps else 1
-	local duration = if trainCfg then trainCfg.RepInterval else 0.5
+	local extraReps = (tapCfg and tapCfg.ExtraReps) or 1
+	local duration = (trainCfg and trainCfg.RepInterval) or 0.5
 	local xpGain, xpMult, leveledUp = grantTrainingXp(player, data, extraReps)
 
 	if typeof((player :: any).SetAttribute) == "function" then

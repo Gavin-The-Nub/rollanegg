@@ -26,7 +26,7 @@ local TrainingTapBonus = Remotes:WaitForChild("Training_TapBonus") :: RemoteFunc
 
 local TrainingController = {}
 local isTraining = false
-local TAP_BONUS_COLOR = Color3.fromRGB(196, 72, 255)
+local TAP_BONUS_COLOR = (GameConfig.Training and GameConfig.Training.TapBonus and GameConfig.Training.TapBonus.Color) or Color3.fromRGB(196, 72, 255)
 local TAP_BONUS_LIGHT = Color3.fromRGB(236, 190, 255)
 
 type CharRig = {
@@ -451,8 +451,8 @@ end
 
 local function makeTapButton(parent: Instance): (ImageButton, UIScale)
 	local tapCfg = GameConfig.Training and GameConfig.Training.TapBonus
-	local btnSize = if tapCfg then tapCfg.Size else 0.2
-	local btnImage = if tapCfg then tapCfg.Image else ""
+	local btnSize = (tapCfg and tapCfg.Size) or 0.2
+	local btnImage = (tapCfg and tapCfg.Image) or ""
 
 	local btn = Instance.new("ImageButton")
 	btn.Name = "TapBonus"
@@ -478,6 +478,7 @@ local function makeTapButton(parent: Instance): (ImageButton, UIScale)
 		disc.Parent = btn
 
 		local handLbl = Instance.new("TextLabel")
+		handLbl.Name = "HandIcon"
 		handLbl.BackgroundTransparency = 1
 		handLbl.AnchorPoint = Vector2.new(0.5, 0.5)
 		handLbl.Position = UDim2.fromScale(0.5, 0.52)
@@ -496,6 +497,7 @@ local function makeTapButton(parent: Instance): (ImageButton, UIScale)
 			StrokeThickness = 3,
 			ZIndex = 22,
 		})
+		multLbl.Name = "MultLabel"
 		local mStroke = multLbl:FindFirstChildOfClass("UIStroke")
 		if mStroke then
 			mStroke.Color = Color3.fromRGB(35, 10, 50)
@@ -507,6 +509,26 @@ local function makeTapButton(parent: Instance): (ImageButton, UIScale)
 	uiScale.Parent = btn
 	btn.Parent = parent
 	return btn, uiScale
+end
+
+local function setTapButtonTransparency(btn: ImageButton, alpha: number, tweenInfo: TweenInfo?)
+	local function applyProp(inst: Instance, prop: string)
+		if tweenInfo then
+			TweenService:Create(inst, tweenInfo, { [prop] = alpha }):Play()
+		else
+			(inst :: any)[prop] = alpha
+		end
+	end
+	applyProp(btn, "ImageTransparency")
+	for _, desc in ipairs(btn:GetDescendants()) do
+		if desc:IsA("Frame") then
+			applyProp(desc, "BackgroundTransparency")
+		elseif desc:IsA("TextLabel") then
+			applyProp(desc, "TextTransparency")
+		elseif desc:IsA("UIStroke") then
+			applyProp(desc, "Transparency")
+		end
+	end
 end
 
 function TrainingController.Init(rootGui: ScreenGui)
@@ -736,7 +758,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			localPlayer.CameraMaxZoomDistance = math.max(11, prevMinZoom)
 			localPlayer.CameraMinZoomDistance = 11
 			task.delay(0.15, function()
-				if localPlayer.Parent then
+				if isTraining and camFocus.Parent and localPlayer.Parent then
 					localPlayer.CameraMinZoomDistance = prevMinZoom
 					localPlayer.CameraMaxZoomDistance = prevMaxZoom
 				end
@@ -756,7 +778,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 
 		local fovPunchStart = -100
 		local repInterval = math.max(GameConfig.TrainCooldown or 0.45, (GameConfig.Training and GameConfig.Training.RepInterval) or PullUpAnimMath.DEFAULT_REP_INTERVAL)
-		local extraReps = if GameConfig.Training and GameConfig.Training.TapBonus then GameConfig.Training.TapBonus.ExtraReps else 1
+		local extraReps = (GameConfig.Training and GameConfig.Training.TapBonus and GameConfig.Training.TapBonus.ExtraReps) or 1
+		local keepHands = if GameConfig.Training and GameConfig.Training.KeepHandsOnBar ~= nil then GameConfig.Training.KeepHandsOnBar else true
 		local trainStart = os.clock()
 		local animPhase = 0
 		local localDoubleUntil = -1
@@ -845,7 +868,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			local btn = entry.btn
 			local scale = entry.scale
 			btn.Active = false
-			btn.ImageTransparency = 0
+			setTapButtonTransparency(btn, 0)
 			local centerPx = btn.AbsolutePosition + btn.AbsoluteSize * 0.5 - tapLayer.AbsolutePosition
 			playSound("TapBonusClaim")
 			playSound("TapBonusBurst")
@@ -863,7 +886,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 				TweenService:Create(scale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
 					Scale = 0,
 				}):Play()
-				TweenService:Create(btn, TweenInfo.new(0.16), { ImageTransparency = 1 }):Play()
+				setTapButtonTransparency(btn, 1, TweenInfo.new(0.16))
 				task.delay(0.2, function()
 					if btn.Parent then
 						btn:Destroy()
@@ -918,7 +941,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 		end
 
 		local bonusConn = TrainingBonus.OnClientEvent:Connect(function(bonusId: number, expiresAt: number)
-			if stopRequested or not tapLayer.Parent or anyModalVisible(rootGui) then
+			if stopRequested or not tapLayer.Parent then
 				return
 			end
 			local remain = (expiresAt or 0) - Workspace:GetServerTimeNow()
@@ -927,8 +950,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 			end
 			clearActiveTap(true)
 			local tapCfg = GameConfig.Training and GameConfig.Training.TapBonus
-			local spreadX = if tapCfg then tapCfg.SpreadX else 0.2
-			local spreadY = if tapCfg then tapCfg.SpreadY else 0.16
+			local spreadX = (tapCfg and tapCfg.SpreadX) or 0.2
+			local spreadY = (tapCfg and tapCfg.SpreadY) or 0.16
 			local btn, uiScale = makeTapButton(tapLayer)
 			btn.Position = UDim2.fromScale(
 				0.5 + (math.random() * 2 - 1) * spreadX,
@@ -961,11 +984,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 				end
 				uiScale.Scale = popScale * (math.sin(age * 8) * 0.06 + 1)
 				local blinkAlpha = if left < 1.5 and math.floor(left * 8) % 2 == 0 then 0.45 else 0
-				btn.ImageTransparency = blinkAlpha
-				local disc = btn:FindFirstChild("Disc")
-				if disc and disc:IsA("Frame") then
-					disc.BackgroundTransparency = blinkAlpha
-				end
+				setTapButtonTransparency(btn, blinkAlpha)
 			end)
 			btn.Activated:Connect(function()
 				claimActiveTap(entry)
@@ -1008,7 +1027,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			applyCharacterPullUpPose(char, barPos, animPhase, false, false)
 			if cam then
 				local punch = EggHatchMath.ComputePunchFOV(os.clock() - fovPunchStart, 7, 0.06, 0.5)
-				cam.FieldOfView = 70 + punch
+				cam.FieldOfView = prevFov + punch
 			end
 			local modalOpen = anyModalVisible(rootGui)
 			stopBtn.Visible = not modalOpen
@@ -1016,7 +1035,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			tapLayer.Visible = not modalOpen
 		end)
 		local heartbeatConn = RunService.Heartbeat:Connect(function()
-			applyCharacterPullUpPose(char, barPos, animPhase, true, false)
+			applyCharacterPullUpPose(char, barPos, animPhase, keepHands, false)
 		end)
 
 		while not stopRequested do
@@ -1176,7 +1195,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 
 	RunService.RenderStepped:Connect(function(dt: number)
 		local repInterval = math.max(GameConfig.TrainCooldown or 0.45, (GameConfig.Training and GameConfig.Training.RepInterval) or PullUpAnimMath.DEFAULT_REP_INTERVAL)
-		local extraReps = if GameConfig.Training and GameConfig.Training.TapBonus then GameConfig.Training.TapBonus.ExtraReps else 1
+		local extraReps = (GameConfig.Training and GameConfig.Training.TapBonus and GameConfig.Training.TapBonus.ExtraReps) or 1
 		local localPlayer = Players.LocalPlayer
 		local nowServer = Workspace:GetServerTimeNow()
 		for _, otherPlayer in ipairs(Players:GetPlayers()) do
