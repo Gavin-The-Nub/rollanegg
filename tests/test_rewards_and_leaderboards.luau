@@ -486,6 +486,36 @@ Runner.assertEq(moneyRow1:FindFirstChild("PlayerName").Text, "Player 404", "Name
 
 PlayerDataService.UnloadPlayer(lbPlr)
 
+-- DataLoadFailed attribute blocks leaderboard writes even with populated data
+local failedPlr = {
+	UserId = 304,
+	Name = "Failed_304",
+	GetAttribute = function(_, k: string)
+		return if k == "DataLoadFailed" then true else nil
+	end,
+}
+local failedData = PlayerDataService.LoadPlayer(failedPlr)
+failedData.Money = 999999
+failedData.BestLuckOneIn = 50000
+failedData.TotalEggsRolled = 99
+LeaderboardService.UpdatePlayerScores(failedPlr, true)
+Runner.assertEq(mockStores.LB_TopMoney_v1._entries["304"], nil, "DataLoadFailed blocks TopMoney write")
+Runner.assertEq(mockStores.LB_LuckiestRoll_v1._entries["304"], nil, "DataLoadFailed blocks LuckiestRoll write")
+Runner.assertEq(mockStores.LB_MostEggs_v1._entries["304"], nil, "DataLoadFailed blocks MostEggs write")
+PlayerDataService.UnloadPlayer(failedPlr)
+
+-- Clamps scores to [0, 2^53 - 1]
+local clampPlr = { UserId = 305, Name = "Clamp_305" }
+local clampData = PlayerDataService.LoadPlayer(clampPlr)
+clampData.Money = 1e20
+clampData.BestLuckOneIn = -50
+clampData.TotalEggsRolled = 9007199254740995
+LeaderboardService.UpdatePlayerScores(clampPlr, true)
+Runner.assertEq(mockStores.LB_TopMoney_v1._entries["305"], 9007199254740991, "Clamps TopMoney to 2^53 - 1")
+Runner.assertEq(mockStores.LB_LuckiestRoll_v1._entries["305"], nil, "Negative BestLuckOneIn clamps to 0 and is skipped")
+Runner.assertEq(mockStores.LB_MostEggs_v1._entries["305"], 9007199254740991, "Clamps TotalEggsRolled to 2^53 - 1")
+PlayerDataService.UnloadPlayer(clampPlr)
+
 -- Unavailable OrderedDataStore shows StatusLabel message without throwing
 local offlineWorkspace = makeMockWorkspace()
 local OfflineLeaderboardService = loadService("src/ServerScriptService/LeaderboardService.luau", {
@@ -709,7 +739,7 @@ local okSrvTest, srvTestErr = pcall(function()
 	Runner.assertEq(#srvRemotesLog.rewardsSync, syncBeforeRoll + 1, "Roll finished fires Rewards_Sync")
 	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 3, "Immediate post-join Roll_Finish respects 5s debounce")
 
-	-- DataLoadFailed player gets warning Notify toast
+	-- DataLoadFailed player gets warning Notify toast and never overwrites global leaderboards
 	local p802 = makeSrvPlayer(802, "FailedLoader")
 	table.insert(srvPlayersList, p802)
 	for _, cb in ipairs(srvPlayerAdded) do cb(p802) end
@@ -720,10 +750,14 @@ local okSrvTest, srvTestErr = pcall(function()
 		end
 	end
 	Runner.assertTrue(foundLoadWarn, "DataLoadFailed player receives warning toast")
+	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1._entries["802"], nil, "DataLoadFailed player does not write TopMoney on join")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["802"], nil, "DataLoadFailed player does not write MostEggs on join")
 
 	for _, cb in ipairs(srvPlayerRemoving) do cb(p801) end
 	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 4, "PlayerRemoving forces leaderboard write of TotalEggsRolled = 4")
 	for _, cb in ipairs(srvPlayerRemoving) do cb(p802) end
+	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1._entries["802"], nil, "DataLoadFailed player does not write TopMoney on PlayerRemoving")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["802"], nil, "DataLoadFailed player does not write MostEggs on PlayerRemoving")
 end)
 
 for _, t in ipairs(srvThreads) do
@@ -732,5 +766,49 @@ end
 if not okSrvTest then
 	error(srvTestErr)
 end
+
+-- Snapshot safety: yielding SetAsync still writes all 3 scores even if UnloadPlayer runs immediately
+local yieldStores: { [string]: any } = {
+	LB_TopMoney_v1 = makeMockOrderedStore(),
+	LB_LuckiestRoll_v1 = makeMockOrderedStore(),
+	LB_MostEggs_v1 = makeMockOrderedStore(),
+}
+for _, st in pairs(yieldStores) do
+	local origSetAsync = st.SetAsync
+	st.SetAsync = function(self, k: string, v: number)
+		realTask.wait(0.01)
+		return origSetAsync(self, k, v)
+	end
+end
+local YieldLeaderboardService = loadService("src/ServerScriptService/LeaderboardService.luau", {
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "Workspace" then return mockWorkspace end
+			if svc == "Players" then return mockPlayers end
+			if svc == "DataStoreService" then
+				return {
+					GetOrderedDataStore = function(_, storeName: string)
+						return yieldStores[storeName]
+					end,
+				}
+			end
+			return {}
+		end,
+		BindToClose = function() end,
+	},
+})
+YieldLeaderboardService.Init(PlayerDataService)
+local yieldPlr = { UserId = 306, Name = "Yield_306" }
+local yieldData = PlayerDataService.LoadPlayer(yieldPlr)
+yieldData.Money = 4200
+yieldData.BestLuckOneIn = 250
+yieldData.TotalEggsRolled = 17
+realTask.spawn(YieldLeaderboardService.UpdatePlayerScores, yieldPlr, true)
+PlayerDataService.UnloadPlayer(yieldPlr)
+realTask.wait(0.08)
+Runner.assertEq(yieldStores.LB_TopMoney_v1._entries["306"], 4200, "Yielding SetAsync still writes snapshotted TopMoney after UnloadPlayer")
+Runner.assertEq(yieldStores.LB_LuckiestRoll_v1._entries["306"], 250, "Yielding SetAsync still writes snapshotted LuckiestRoll after UnloadPlayer")
+Runner.assertEq(yieldStores.LB_MostEggs_v1._entries["306"], 17, "Yielding SetAsync still writes snapshotted MostEggs after UnloadPlayer")
 
 print("ALL LEADERBOARD TESTS PASSED")

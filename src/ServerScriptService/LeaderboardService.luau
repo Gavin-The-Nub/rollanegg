@@ -9,6 +9,7 @@ local LeaderboardService = {}
 
 local WRITE_DEBOUNCE_SECONDS = 5
 local MAX_ROWS = 10
+local MAX_SAFE_SCORE = 9007199254740991 -- 2^53 - 1 safe integer bound for OrderedDataStore
 local UNAVAILABLE_TEXT = "Publish place to enable Global Leaderboards"
 
 type BoardDef = {
@@ -101,6 +102,9 @@ function LeaderboardService.UpdatePlayerScores(player: Player, force: boolean?)
 	if not player or not player.UserId or player.UserId <= 0 or not playerData then
 		return
 	end
+	if typeof((player :: any).GetAttribute) == "function" and player:GetAttribute("DataLoadFailed") == true then
+		return
+	end
 	local data = playerData.GetData(player)
 	if not data then
 		return
@@ -113,19 +117,26 @@ function LeaderboardService.UpdatePlayerScores(player: Player, force: boolean?)
 	end
 	lastWriteAt[uid] = now
 
+	-- Snapshot all board scores before yielding on SetAsync so UnloadPlayer cannot race pending writes.
+	local pendingWrites: { { store: any, score: number } } = {}
 	for _, board in ipairs(BOARDS) do
 		local store = stores[board.Key]
 		if store then
 			local rawVal = data[board.Field]
 			if typeof(rawVal) == "number" and rawVal == rawVal and math.abs(rawVal) ~= math.huge then
-				local score = math.max(0, math.floor(rawVal))
+				local score = math.min(math.max(0, math.floor(rawVal)), MAX_SAFE_SCORE)
 				if not (board.SkipZero and score <= 0) then
-					pcall(function()
-						store:SetAsync(tostring(uid), score)
-					end)
+					table.insert(pendingWrites, { store = store, score = score })
 				end
 			end
 		end
+	end
+
+	local key = tostring(uid)
+	for _, item in ipairs(pendingWrites) do
+		pcall(function()
+			item.store:SetAsync(key, item.score)
+		end)
 	end
 end
 

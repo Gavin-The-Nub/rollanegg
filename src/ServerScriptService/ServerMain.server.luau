@@ -247,7 +247,7 @@ bindRF("Rewards_ClaimDaily", function(player)
 end)
 
 RollService.SetOnRollFinished(function(player: Player, _pet: any)
-	LeaderboardService.UpdatePlayerScores(player, false)
+	task.spawn(LeaderboardService.UpdatePlayerScores, player, false)
 	syncRewards(player)
 end)
 
@@ -340,8 +340,8 @@ Players.PlayerRemoving:Connect(function(player)
 	RollService.ClearPlayer(player)
 	TrainingService.ClearPlayer(player)
 	RewardService.ClearPlayer(player)
-	LeaderboardService.UpdatePlayerScores(player, true)
 	PlotService.ReleasePlot(player)
+	task.spawn(LeaderboardService.UpdatePlayerScores, player, true)
 	PlayerDataService.UnloadPlayer(player)
 end)
 
