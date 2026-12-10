@@ -306,4 +306,55 @@ Runner.assertEq(setAsyncCalls, 0, "UnloadPlayer does not call SetAsync after fai
 Runner.assertEq(failingDsStorage.player_303.Money, 5000, "Existing DataStore Money still preserved after UnloadPlayer")
 Runner.assertEq(FailingDsPlayerDataService.GetData(p303), nil, "UnloadPlayer still clears session profile")
 
+-- UpgradeStand tests
+local attrState: { [string]: any } = {}
+local trainPlr: any = {
+	UserId = 101,
+	Name = "Tester",
+	SetAttribute = function(_, k: string, v: any)
+		attrState[k] = v
+	end,
+}
+local trainData = PlayerDataService.LoadPlayer(trainPlr)
+trainData.OwnedBar = 2
+local prevMoney = trainData.Money
+trainData.Money = 1999
+local failUpgrade = ShopService.UpgradeStand(trainPlr)
+Runner.assertEq(failUpgrade.ok, false, "UpgradeStand rejects insufficient money for Gold Bar (2000)")
+Runner.assertEq(trainData.OwnedBar, 2, "OwnedBar stays 2 on failed UpgradeStand")
+
+trainData.Money = 2000
+local okUpgrade = ShopService.UpgradeStand(trainPlr)
+Runner.assertEq(okUpgrade.ok, true, "UpgradeStand advances OwnedBar 2 -> 3")
+Runner.assertEq(okUpgrade.newBar, 3, "UpgradeStand returns newBar = 3")
+Runner.assertEq(okUpgrade.xpPerRep, 4, "UpgradeStand returns Gold Bar xpPerRep = 4")
+Runner.assertEq(trainData.OwnedBar, 3, "OwnedBar incremented to 3")
+Runner.assertEq(trainData.Money, 0, "Money deducted for Gold Bar")
+
+-- Max stand rejection
+local StandsCfg = req(configFolder.StandsConfig)
+trainData.OwnedBar = StandsCfg.Count()
+trainData.Money = 1e60
+local maxUpgrade = ShopService.UpgradeStand(trainPlr)
+Runner.assertEq(maxUpgrade.ok, false, "UpgradeStand rejects when already at max stand")
+trainData.Money = prevMoney
+
+-- TrainingService.SetTrainingState tests
+Runner.assertEq(TrainingService.SetTrainingState(trainPlr, "bad").ok, false, "SetTrainingState rejects non-boolean")
+local onRes = TrainingService.SetTrainingState(trainPlr, true)
+Runner.assertEq(onRes.ok, true, "SetTrainingState(true) succeeds")
+Runner.assertEq(onRes.isTraining, true, "SetTrainingState(true) returns isTraining = true")
+Runner.assertEq(attrState.IsTraining, true, "Sets IsTraining attribute true")
+local offRes = TrainingService.SetTrainingState(trainPlr, false)
+Runner.assertEq(offRes.ok, true, "SetTrainingState(false) succeeds")
+Runner.assertEq(offRes.isTraining, false, "SetTrainingState(false) returns isTraining = false")
+Runner.assertEq(attrState.IsTraining, false, "Sets IsTraining attribute false")
+TrainingService.SetTrainingState(trainPlr, true)
+TrainingService.ClearPlayer(trainPlr)
+Runner.assertEq(attrState.IsTraining, false, "ClearPlayer resets IsTraining attribute false")
+
+PlayerDataService.UnloadPlayer(trainPlr)
+Runner.assertEq(ShopService.UpgradeStand(trainPlr).ok, false, "UpgradeStand rejects unloaded player")
+Runner.assertEq(TrainingService.SetTrainingState(trainPlr, true).ok, false, "SetTrainingState rejects unloaded player")
+
 print("ALL SERVER CORE TESTS PASSED")

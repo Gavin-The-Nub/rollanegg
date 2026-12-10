@@ -155,6 +155,25 @@ function ShopService.BuyStand(player: Player, standIndex: any)
 	return { ok = true }
 end
 
+function ShopService.UpgradeStand(player: Player)
+	local data, err = getLoadedProfile(player)
+	if not data then
+		return { ok = false, error = err }
+	end
+	local nextIndex = (data.OwnedBar or 1) + 1
+	local stand = StandsConfig.Get(nextIndex)
+	if not stand then
+		return { ok = false, error = "Training stand already max level" }
+	end
+	if data.Money < stand.Price then
+		return { ok = false, error = "Not enough money" }
+	end
+	data.Money -= stand.Price
+	data.OwnedBar = nextIndex
+	playerData.SyncPlayer(player)
+	return { ok = true, newBar = nextIndex, xpPerRep = stand.XpPerRep }
+end
+
 function ShopService.UpgradeFence(player: Player)
 	local data, err = getLoadedProfile(player)
 	if not data then

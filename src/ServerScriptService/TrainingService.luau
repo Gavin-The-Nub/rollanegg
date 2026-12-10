@@ -19,7 +19,26 @@ end
 function TrainingService.ClearPlayer(player: Player)
 	if player then
 		lastTrainTime[player.UserId] = nil
+		if typeof((player :: any).SetAttribute) == "function" then
+			player:SetAttribute("IsTraining", false)
+		end
 	end
+end
+
+function TrainingService.SetTrainingState(player: Player, active: any)
+	if not player then
+		return { ok = false, error = "Invalid player" }
+	end
+	if typeof(active) ~= "boolean" then
+		return { ok = false, error = "Invalid training state" }
+	end
+	if not playerData or not playerData.GetData(player) then
+		return { ok = false, error = "Profile not loaded" }
+	end
+	if typeof((player :: any).SetAttribute) == "function" then
+		player:SetAttribute("IsTraining", active)
+	end
+	return { ok = true, isTraining = active }
 end
 
 function TrainingService.TrainRep(player: Player)

@@ -139,7 +139,11 @@ bindRF("Player_SetThrowPower", function(player, requestedPower)
 end)
 
 bindRF("Shop_BuyStand", function(player, standIdx)
-	return ShopService.BuyStand(player, standIdx)
+	local res = ShopService.BuyStand(player, standIdx)
+	if res.ok then
+		PlotService.RefreshPlayer(player)
+	end
+	return res
 end)
 
 bindRF("Plot_PlacePet", function(player, petUid, padIdx)
@@ -164,6 +168,28 @@ bindRF("Plot_UpgradeFence", function(player)
 		PlotService.RefreshPlayer(player)
 	end
 	return res
+end)
+
+bindRF("Plot_UpgradeStand", function(player)
+	local res = ShopService.UpgradeStand(player)
+	if res.ok then
+		PlotService.RefreshPlayer(player)
+	end
+	return res
+end)
+
+local trainSetStateEvent = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
+trainSetStateEvent.OnServerEvent:Connect(function(player: Player, active: any)
+	if not player or not player:IsDescendantOf(game) then
+		return
+	end
+	if typeof(active) ~= "boolean" then
+		return
+	end
+	if active and not PlotService.GetPlotIndex(player) then
+		return
+	end
+	TrainingService.SetTrainingState(player, active)
 end)
 
 local function spawnAtSummit(player: Player, character: Model)
