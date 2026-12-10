@@ -306,10 +306,16 @@ def make_prompt(name: str, action: str, obj: str, dist: float = 12.0) -> ET.Elem
     return pp
 
 
-def make_ui_stroke(thickness: float = 3.0, color: tuple[int, int, int] = (20, 20, 28)) -> ET.Element:
+def make_ui_stroke(
+    thickness: float = 3.0,
+    color: tuple[int, int, int] = (20, 20, 28),
+    stroke_sizing_mode: int | None = None,
+) -> ET.Element:
     stroke, props = make_item("UIStroke", "UIStroke")
     add_color3(props, "Color", *color)
     add_float(props, "Thickness", thickness)
+    if stroke_sizing_mode is not None:
+        add_token(props, "StrokeSizingMode", stroke_sizing_mode)
     return stroke
 
 
@@ -330,6 +336,7 @@ def make_fredoka_label(
     align_x: int | None = None,
     z_index: int | None = None,
     visible: bool | None = None,
+    stroke_sizing_mode: int | None = None,
 ) -> ET.Element:
     lbl, props = make_item("TextLabel", name)
     if anchor is not None:
@@ -349,7 +356,7 @@ def make_fredoka_label(
         add_int(props, "ZIndex", z_index)
     if visible is not None:
         add_bool(props, "Visible", visible)
-    lbl.append(make_ui_stroke(stroke_thickness, (0, 0, 0)))
+    lbl.append(make_ui_stroke(stroke_thickness, (0, 0, 0), stroke_sizing_mode=stroke_sizing_mode))
     return lbl
 
 
@@ -367,17 +374,20 @@ def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
     add_bool(props, "AlwaysOnTop", False)
     add_bool(props, "ResetOnSpawn", False)
     add_float(props, "MaxDistance", 160.0)
-    add_udim2(props, "Size", 0, 180, 0, 140)
+    add_udim2(props, "Size", 16.2, 0, 12.6, 0)
     add_token(props, "ZIndexBehavior", 1)  # Sibling
 
     avatar_frame, af_props = make_item("Frame", "AvatarFrame")
     add_vec2(af_props, "AnchorPoint", 0.5, 0.0)
-    add_udim2(af_props, "Position", 0.5, 0, 0, 4)
-    add_udim2(af_props, "Size", 0, 72, 0, 72)
+    add_udim2(af_props, "Position", 0.5, 0, 0.03, 0)
+    add_udim2(af_props, "Size", 0.52, 0, 0.52, 0)
     add_color3(af_props, "BackgroundColor3", 16, 18, 24)
     add_int(af_props, "BorderSizePixel", 0)
+    aspect, ar_props = make_item("UIAspectRatioConstraint", "UIAspectRatioConstraint")
+    add_float(ar_props, "AspectRatio", 1.0)
+    avatar_frame.append(aspect)
     avatar_frame.append(make_ui_corner(0.5, 0))
-    avatar_frame.append(make_ui_stroke(3.5, (255, 255, 255)))
+    avatar_frame.append(make_ui_stroke(0.06, (255, 255, 255), stroke_sizing_mode=1))
 
     avatar_img, ai_props = make_item("ImageLabel", "AvatarImage")
     add_udim2(ai_props, "Size", 1, 0, 1, 0)
@@ -393,9 +403,10 @@ def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
             "OwnerName",
             "",
             (255, 255, 255),
-            (0, 0, 0, 80),
-            (1, 0, 0, 28),
-            stroke_thickness=3.0,
+            (0, 0, 0.57, 0),
+            (1, 0, 0.20, 0),
+            stroke_thickness=0.12,
+            stroke_sizing_mode=1,
         )
     )
     bb.append(
@@ -403,9 +414,10 @@ def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
             "PlotIncome",
             "$0/s",
             (120, 230, 90),
-            (0, 0, 0, 108),
-            (1, 0, 0, 26),
-            stroke_thickness=3.0,
+            (0, 0, 0.78, 0),
+            (1, 0, 0.19, 0),
+            stroke_thickness=0.12,
+            stroke_sizing_mode=1,
         )
     )
 

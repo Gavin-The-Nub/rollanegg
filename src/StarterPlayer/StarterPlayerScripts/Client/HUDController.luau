@@ -19,7 +19,6 @@ local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
-local ShopEquipTrail = Remotes:WaitForChild("Shop_EquipTrail") :: RemoteFunction
 local SetThrowPowerRF = Remotes:WaitForChild("Player_SetThrowPower") :: RemoteFunction
 
 local HUDController = {}
@@ -206,32 +205,6 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	-- =========================================================================
 	-- 3. RIGHT SIDE BUTTONS: Animals (top) & Trails (bottom)
 	-- =========================================================================
-	local function cycleEquippedTrail()
-		local owned = ClientState.Data.OwnedTrails or {}
-		local ownedList = {}
-		for _, t in ipairs(TrailsConfig.List) do
-			if owned[t.Id] == true then
-				table.insert(ownedList, t)
-			end
-		end
-		if #ownedList <= 1 then
-			openShopFn("Trails")
-			return
-		end
-		local curId = ClientState.Data.EquippedTrail or "StarterTrail"
-		local idx = 1
-		for i, t in ipairs(ownedList) do
-			if t.Id == curId then
-				idx = i
-				break
-			end
-		end
-		local nextTrail = ownedList[(idx % #ownedList) + 1]
-		task.spawn(function()
-			ShopEquipTrail:InvokeServer(nextTrail.Id)
-		end)
-	end
-
 	local rightCol = Instance.new("Frame")
 	rightCol.Name = "RightSideButtons"
 	rightCol.Size = UDim2.fromOffset(92, 196)
@@ -540,11 +513,11 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	})
 
 	-- =========================================================================
-	-- 5. BOTTOM-CENTER HOTBAR: [1] Selected Egg, [2] & [3] Top Pets
+	-- 5. BOTTOM-CENTER HOTBAR: [1] & [2] Top Pets
 	-- =========================================================================
 	local hotbar = Instance.new("Frame")
 	hotbar.Name = "Hotbar"
-	hotbar.Size = UDim2.fromOffset(220, 66)
+	hotbar.Size = UDim2.fromOffset(148, 66)
 	hotbar.Position = UDim2.fromScale(0.5, 0.985)
 	hotbar.AnchorPoint = Vector2.new(0.5, 1)
 	hotbar.BackgroundTransparency = 1
@@ -620,21 +593,8 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		return slot, vp, topLbl, botRightLbl
 	end
 
-	local slot1Btn, trailSlotVp, trailSlotTop, trailSlotTag = makeSlot("1", cycleEquippedTrail)
-	trailSlotVp.Visible = false
-	local trailSwatch = Instance.new("Frame")
-	trailSwatch.Name = "TrailSwatch"
-	trailSwatch.Size = UDim2.fromScale(0.62, 0.42)
-	trailSwatch.Position = UDim2.fromScale(0.5, 0.5)
-	trailSwatch.AnchorPoint = Vector2.new(0.5, 0.5)
-	trailSwatch.BackgroundColor3 = Color3.new(1, 1, 1)
-	trailSwatch.ZIndex = 7
-	trailSwatch.Parent = slot1Btn
-	UIStyle.Corner(trailSwatch, 10)
-	UIStyle.Stroke(trailSwatch, 2)
-	local trailSwatchGrad = UIStyle.Gradient(trailSwatch, Color3.fromRGB(235, 242, 255), Color3.fromRGB(175, 195, 225), 45)
+	local slot1Btn, pet1Vp, pet1Top, pet1Mut = makeSlot("1", openPetsFn)
 	local slot2Btn, pet2Vp, pet2Top, pet2Mut = makeSlot("2", openPetsFn)
-	local slot3Btn, pet3Vp, pet3Top, pet3Mut = makeSlot("3", openPetsFn)
 
 	-- =========================================================================
 	-- 6. TOAST BANNER
@@ -671,8 +631,8 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	notifyRemote.OnClientEvent:Connect(showToast)
 	ClientState.OnNotify(showToast)
 
+	local lastPet1Model = ""
 	local lastPet2Model = ""
-	local lastPet3Model = ""
 
 	local function refresh(data: any)
 		local money = data.Money or 0
@@ -730,7 +690,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 			sBadgeLbl.Text = "NEW!"
 		end
 
-		-- Trail multiplier badge + Hotbar Slot 1
+		-- Trail multiplier badge on right-side Trails button
 		local trail = TrailsConfig.Get(data.EquippedTrail)
 		local multLabel = formatMult(trail.XpMultiplier)
 		trailTileBadge.Visible = true
@@ -738,12 +698,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 			trailTileBadgeText.Text = multLabel
 		end
 
-		trailSlotTop.Text = multLabel .. " XP"
-		trailSlotTop.TextColor3 = UIStyle.Colors.CyanText
-		trailSlotTag.Text = string.upper(string.gsub(trail.Name, " Trail$", ""))
-		trailSwatchGrad.Color = ColorSequence.new(trail.ColorA, trail.ColorB)
-
-		-- Top 2 pets for Hotbar Slots 2 & 3 (just like $8/s, $6.75K/s GOLD in reference screenshot)
+		-- Top 2 pets for Hotbar Slots 1 & 2
 		local petsList: { any } = {}
 		for _, pet in pairs(data.PetInventory or {}) do
 			if typeof(pet) == "table" then
@@ -777,8 +732,8 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 			end
 		end
 
-		lastPet2Model = bindPetSlot(slot2Btn, pet2Vp, pet2Top, pet2Mut, petsList[1], lastPet2Model)
-		lastPet3Model = bindPetSlot(slot3Btn, pet3Vp, pet3Top, pet3Mut, petsList[2], lastPet3Model)
+		lastPet1Model = bindPetSlot(slot1Btn, pet1Vp, pet1Top, pet1Mut, petsList[1], lastPet1Model)
+		lastPet2Model = bindPetSlot(slot2Btn, pet2Vp, pet2Top, pet2Mut, petsList[2], lastPet2Model)
 
 		if indexPanel.Visible then
 			renderIndex()

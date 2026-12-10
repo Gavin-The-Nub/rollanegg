@@ -197,6 +197,7 @@ Runner.assertTrue(string.find(plotSrc, "TrainPrompt", 1, true) == nil, "PlotCont
 
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
+Runner.assertTrue(string.find(hudSrc, "TrailSwatch", 1, true) == nil, "HUDController must not render trail slot in hotbar")
 Runner.assertTrue(string.find(hudSrc, "GetServerNow", 1, true) ~= nil, "HUDController must use ClientState.GetServerNow()")
 
 local sellSrc = fs.readFile(CLIENT_DIR .. "/SellController.luau")

@@ -228,11 +228,30 @@ def main():
         assert bb_enabled is not None and bb_enabled.text == "false", f"Plot_{i}.PlotOwnerBillboard.Enabled must be false"
         bb_aot = get_prop(owner_bb, "AlwaysOnTop")
         assert bb_aot is not None and bb_aot.text == "false", f"Plot_{i}.PlotOwnerBillboard.AlwaysOnTop must be false"
+        bb_size = get_prop(owner_bb, "Size")
+        assert bb_size is not None, f"Plot_{i}.PlotOwnerBillboard.Size missing"
+        assert (
+            float(bb_size.find("XS").text) > 0
+            and int(bb_size.find("XO").text) == 0
+            and float(bb_size.find("YS").text) > 0
+            and int(bb_size.find("YO").text) == 0
+        ), f"Plot_{i}.PlotOwnerBillboard.Size must use stud Scale (XO=0, YO=0)"
         avatar_frame = find_child(owner_bb, "AvatarFrame")
         assert avatar_frame is not None, f"Plot_{i}.PlotOwnerBillboard.AvatarFrame missing"
+        assert find_child(avatar_frame, "UIAspectRatioConstraint") is not None, (
+            f"Plot_{i}.PlotOwnerBillboard.AvatarFrame.UIAspectRatioConstraint missing"
+        )
         assert find_child(avatar_frame, "AvatarImage") is not None, f"Plot_{i}.PlotOwnerBillboard.AvatarFrame.AvatarImage missing"
-        assert find_child(owner_bb, "OwnerName") is not None, f"Plot_{i}.PlotOwnerBillboard.OwnerName missing"
-        assert find_child(owner_bb, "PlotIncome") is not None, f"Plot_{i}.PlotOwnerBillboard.PlotIncome missing"
+        owner_name = find_child(owner_bb, "OwnerName")
+        assert owner_name is not None, f"Plot_{i}.PlotOwnerBillboard.OwnerName missing"
+        plot_income = find_child(owner_bb, "PlotIncome")
+        assert plot_income is not None, f"Plot_{i}.PlotOwnerBillboard.PlotIncome missing"
+        for child_el in (avatar_frame, owner_name, plot_income):
+            for prop_name in ("Position", "Size"):
+                udim2 = get_prop(child_el, prop_name)
+                assert udim2 is not None and int(udim2.find("XO").text) == 0 and int(udim2.find("YO").text) == 0, (
+                    f"Plot_{i}.PlotOwnerBillboard.{get_prop(child_el, 'Name').text}.{prop_name} must use Scale (XO=0, YO=0)"
+                )
         pads = find_child(plot, "Pads")
         assert pads is not None, f"Plot_{i}.Pads missing"
         for pad_i in range(1, 17):
