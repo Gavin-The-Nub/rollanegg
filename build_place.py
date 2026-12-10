@@ -996,7 +996,7 @@ def build():
                 transform_subtree(
                     sign,
                     src_origin=(sign_cx, sign_min_y, sign_cz),
-                    dst_origin=(px + 10.5, float(py), pz - 12.5),
+                    dst_origin=(px + 10.5, float(py), pz - 26.5),
                     force_anchored=True,
                 )
             face = find_child(sign, "Face")
@@ -1026,7 +1026,7 @@ def build():
                     transform_subtree(
                         training_spot,
                         src_origin=(ts_cf[0], ts_cf[1], ts_cf[2]),
-                        dst_origin=(px - 8.5, py + 0.15, pz - 11.5),
+                        dst_origin=(px - 10.5, py + 0.15, pz - 29.0),
                         force_anchored=True,
                         force_can_collide=False,
                     )
@@ -1044,7 +1044,7 @@ def build():
                         transform_subtree(
                             upgrade_btn,
                             src_origin=(ub_cf[0], ub_cf[1], ub_cf[2]),
-                            dst_origin=(px - 8.5, py + 0.2, pz - 18.0),
+                            dst_origin=(px - 10.5, py + 0.2, pz - 36.5),
                             force_anchored=True,
                         )
                     for ch in list(upgrade_btn):
@@ -1081,7 +1081,7 @@ def build():
                     transform_subtree(
                         stand_clone,
                         src_origin=(scx, st_b[2], scz),
-                        dst_origin=(px - 8.5, py + 0.3, pz - 11.5),
+                        dst_origin=(px - 10.5, py + 0.3, pz - 29.0),
                         scale_xyz=(1.2, 1.2, 1.2),
                         force_anchored=True,
                     )

@@ -156,10 +156,12 @@ def main():
         upgrade_btn = find_child(training_area, "UpgradeButton")
         assert upgrade_btn is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
         floor_z = float(get_prop(floor, "CFrame").find("Z").text)
+        sf_z = float(get_prop(sign_face, "CFrame").find("Z").text)
         ub_z = float(get_prop(upgrade_btn, "CFrame").find("Z").text)
         ts_z = float(get_prop(training_spot, "CFrame").find("Z").text)
-        assert abs(ub_z - (floor_z - 18.0)) < 0.1, f"Plot_{i}.UpgradeButton Z={ub_z} expected {floor_z - 18.0}"
-        assert abs(ts_z - (floor_z - 11.5)) < 0.1, f"Plot_{i}.TrainingSpot Z={ts_z} expected {floor_z - 11.5}"
+        assert sf_z < floor_z - 22.0, f"Plot_{i}.PlotUpgradeSign.Face Z={sf_z} must be outside front fence (< {floor_z - 22.0})"
+        assert abs(ub_z - (floor_z - 36.5)) < 0.1, f"Plot_{i}.UpgradeButton Z={ub_z} expected {floor_z - 36.5}"
+        assert abs(ts_z - (floor_z - 29.0)) < 0.1, f"Plot_{i}.TrainingSpot Z={ts_z} expected {floor_z - 29.0}"
         assert find_descendant(training_area, "UpgradeStandPrompt") is not None, f"Plot_{i}.TrainingArea.UpgradeStandPrompt missing"
         assert find_descendant(training_area, "PriceBillboard") is not None, f"Plot_{i}.TrainingArea.PriceBillboard missing"
         assert find_descendant(plot, "CashSign") is None, f"Plot_{i}.CashSign should be removed"
