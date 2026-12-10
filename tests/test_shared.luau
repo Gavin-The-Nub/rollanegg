@@ -243,6 +243,11 @@ local trainCam, trainFocus = PullUpAnimMath.ComputeTrainingCamera(Vector3.new(62
 Runner.assertNear(trainFocus.Y, 1458.3, 1e-4, "Training camera focus is 2.2 below bar")
 Runner.assertNear(trainCam.Z, -42 + 9.969386, 1e-4, "Training camera Z offset matches reference")
 
+local p1 = PullUpAnimMath.StepPhase(0, 0.25, 0.5, 1)
+Runner.assertNear(p1, PullUpAnimMath.PULL_UP_LENGTH * 0.5, 1e-4, "StepPhase advances half clip in 0.25s at 1x")
+local p2 = PullUpAnimMath.StepPhase(p1, 0.125, 0.5, 2)
+Runner.assertNear(p2, 0, 1e-4, "StepPhase at 2x speed finishes second half in 0.125s cleanly")
+
 -- ThrowAnimMath tests
 local ThrowAnimMath = customRequire(sharedFolder.ThrowAnimMath)
 Runner.assertNear(ThrowAnimMath.THROW_LENGTH, 1.23333335, 1e-4, "Throw animation length matches reference")

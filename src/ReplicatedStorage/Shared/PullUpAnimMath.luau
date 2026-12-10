@@ -98,6 +98,11 @@ function PullUpAnimMath.SampleTimePosition(elapsed: number, repInterval: number?
 	return (elapsed * speed) % PullUpAnimMath.PULL_UP_LENGTH
 end
 
+function PullUpAnimMath.StepPhase(timePos: number, dt: number, repInterval: number?, speedMult: number?): number
+	local speed = PullUpAnimMath.ComputeSpeed(repInterval, speedMult)
+	return (timePos + math.max(0, dt) * speed) % PullUpAnimMath.PULL_UP_LENGTH
+end
+
 function PullUpAnimMath.FindSurroundingKeys(keys: { PoseKey }, timePos: number): (PoseKey, PoseKey, number)
 	local count = #keys
 	if count == 0 then
