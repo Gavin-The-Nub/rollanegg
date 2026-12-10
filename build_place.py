@@ -433,6 +433,7 @@ def build_leaderboards_model() -> ET.Element:
         screen = make_part("BoardScreen", (1.0, 13.6, 18.0), (118.5, 1457.6, bz), (30, 34, 46))
 
         gui, gprops = make_item("SurfaceGui", "BoardGui")
+        ET.SubElement(gprops, "Ref", {"name": "Adornee"}).text = screen.attrib["referent"]
         add_token(gprops, "Face", 3)  # Enum.NormalId.Left -> -X into Summit Plaza
         add_token(gprops, "SizingMode", 0)  # FixedSize
         add_vec2(gprops, "CanvasSize", 600, 480)

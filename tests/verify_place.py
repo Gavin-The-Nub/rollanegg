@@ -334,6 +334,8 @@ def main():
         assert board_screen is not None, f"{lb_name}.BoardScreen missing"
         board_gui = find_child(board_screen, "BoardGui")
         assert board_gui is not None and board_gui.attrib.get("class") == "SurfaceGui", f"{lb_name}.BoardScreen.BoardGui missing"
+        adornee_prop = get_prop(board_gui, "Adornee")
+        assert adornee_prop is not None and adornee_prop.text == board_screen.attrib["referent"], f"{lb_name}.BoardGui.Adornee must reference BoardScreen"
         face_prop = get_prop(board_gui, "Face")
         assert face_prop is not None and face_prop.text == "3", f"{lb_name}.BoardGui.Face must be 3 (Left -> -X)"
         assert find_descendant(board_gui, "TitleLabel") is not None, f"{lb_name}.BoardGui TitleLabel missing"

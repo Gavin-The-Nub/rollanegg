@@ -176,6 +176,9 @@ function LeaderboardService.RefreshBoards()
 		local boardModel = findChild(leaderboardsFolder, board.ModelName)
 		local boardScreen = findChild(boardModel, "BoardScreen")
 		local boardGui = findChild(boardScreen, "BoardGui")
+		if boardGui and boardScreen then
+			boardGui.Adornee = boardScreen
+		end
 		local statusLabel = findChild(boardGui, "StatusLabel")
 		local rowsContainer = findChild(boardGui, "RowsContainer")
 

@@ -393,7 +393,7 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	local dailyNavBtn = UIStyle.GlossButton({
 		Parent = freeGiftsHeader,
 		Text = "Daily Reward",
-		Size = UDim2.fromOffset(136, 34),
+		Size = UDim2.fromOffset(146, 34),
 		Position = UDim2.new(1, -52, 0.5, 0),
 		AnchorPoint = Vector2.new(1, 0.5),
 		TopColor = UIStyle.Colors.YellowA,
@@ -408,8 +408,8 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	local dailyNavBadge = Instance.new("Frame")
 	dailyNavBadge.Name = "AlertBadge"
 	dailyNavBadge.Size = UDim2.fromOffset(20, 20)
-	dailyNavBadge.Position = UDim2.new(1, 5, 0, -6)
-	dailyNavBadge.AnchorPoint = Vector2.new(1, 0)
+	dailyNavBadge.Position = UDim2.new(1, 8, 0, -6)
+	dailyNavBadge.AnchorPoint = Vector2.new(0.5, 0)
 	dailyNavBadge.BackgroundColor3 = Color3.new(1, 1, 1)
 	dailyNavBadge.Visible = false
 	dailyNavBadge.ZIndex = 45
@@ -574,7 +574,7 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	local giftsNavBtn = UIStyle.GlossButton({
 		Parent = dailyHeader,
 		Text = "Free Gifts",
-		Size = UDim2.fromOffset(120, 34),
+		Size = UDim2.fromOffset(128, 34),
 		Position = UDim2.new(1, -52, 0.5, 0),
 		AnchorPoint = Vector2.new(1, 0.5),
 		TopColor = UIStyle.Colors.GreenA,
@@ -589,8 +589,8 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	local giftsNavBadge = Instance.new("Frame")
 	giftsNavBadge.Name = "ReadyBadge"
 	giftsNavBadge.Size = UDim2.fromOffset(20, 20)
-	giftsNavBadge.Position = UDim2.new(1, 5, 0, -6)
-	giftsNavBadge.AnchorPoint = Vector2.new(1, 0)
+	giftsNavBadge.Position = UDim2.new(1, 8, 0, -6)
+	giftsNavBadge.AnchorPoint = Vector2.new(0.5, 0)
 	giftsNavBadge.BackgroundColor3 = Color3.new(1, 1, 1)
 	giftsNavBadge.Visible = false
 	giftsNavBadge.ZIndex = 45
