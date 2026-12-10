@@ -1492286,6 +1492286,7 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local FenceConfig = require(Config:WaitForChild("FenceConfig"))
+local StandsConfig = require(Config:WaitForChild("StandsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
@@ -1492296,6 +1492297,7 @@ local PlotPickUpPet = Remotes:WaitForChild("Plot_PickUpPet") :: RemoteFunction
 local PlotEquipBest = Remotes:WaitForChild("Plot_EquipBest") :: RemoteFunction
 local PlotSellPet = Remotes:WaitForChild("Plot_SellPet") :: RemoteFunction
 local PlotUpgradeFence = Remotes:WaitForChild("Plot_UpgradeFence") :: RemoteFunction
+local PlotUpgradeStand = Remotes:WaitForChild("Plot_UpgradeStand") :: RemoteFunction
 
 local PlotController = {}
 
@@ -1492526,25 +1492528,190 @@ function PlotController.Init(rootGui: ScreenGui): () -&gt; ()
 		return typeof(myIdx) == "number" and myIdx &gt; 0 and plotModel.Name == ("Plot_" .. tostring(myIdx))
 	end
 
-	-- Bind Fence prompts on plots, filtered to LocalPlayer's assigned plot
+	local function isOwnerOfPlot(plotModel: Instance): boolean
+		if not localPlayer then
+			return false
+		end
+		local ownerId = plotModel:GetAttribute("OwnerUserId")
+		if ownerId ~= nil then
+			return ownerId == localPlayer.UserId
+		end
+		return isOwnPlot(plotModel)
+	end
+
+	local function applySignVisibilityAndColor(plotModel: Instance, isOwner: boolean, money: number, fenceLevel: number)
+		local sign = plotModel:FindFirstChild("PlotUpgradeSign")
+		if not sign then
+			return
+		end
+		for _, desc in ipairs(sign:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.LocalTransparencyModifier = if isOwner then 0 else 1
+			end
+		end
+		local face = sign:FindFirstChild("Face")
+		local plotGui = if face then face:FindFirstChild("PlotUpgradeGui") else sign:FindFirstChild("PlotUpgradeGui", true)
+		if plotGui and plotGui:IsA("SurfaceGui") then
+			plotGui.Enabled = isOwner
+			if isOwner then
+				local actionBox = plotGui:FindFirstChild("ActionBox", true)
+				if actionBox and actionBox:IsA("GuiObject") then
+					local nextUpgrade = FenceConfig.Get(fenceLevel + 1)
+					if nextUpgrade == nil then
+						actionBox.BackgroundColor3 = Color3.fromRGB(120, 125, 138)
+					elseif money &gt;= nextUpgrade.Price then
+						actionBox.BackgroundColor3 = Color3.fromRGB(65, 215, 75)
+					else
+						actionBox.BackgroundColor3 = Color3.fromRGB(220, 75, 75)
+					end
+				end
+			end
+		end
+		local fencePrompt = if face then face:FindFirstChild("FencePrompt") else sign:FindFirstChild("FencePrompt", true)
+		if fencePrompt and fencePrompt:IsA("ProximityPrompt") then
+			fencePrompt.Enabled = isOwner
+		end
+	end
+
+	local function applyTrainingAreaVisibilityAndColor(plotModel: Instance, isOwner: boolean, money: number, ownedBar: number)
+		local trainingArea = plotModel:FindFirstChild("TrainingArea")
+		if not trainingArea then
+			return
+		end
+		local trainSpot = trainingArea:FindFirstChild("TrainingSpot")
+		local trainPrompt = if trainSpot then trainSpot:FindFirstChild("TrainPrompt") else trainingArea:FindFirstChild("TrainPrompt", true)
+		if trainPrompt and trainPrompt:IsA("ProximityPrompt") then
+			trainPrompt.Enabled = isOwner and (trainPrompt:GetAttribute("SessionActive") ~= true)
+		end
+
+		local upgradeBtn = trainingArea:FindFirstChild("UpgradeButton")
+		if not upgradeBtn then
+			return
+		end
+		if upgradeBtn:IsA("BasePart") then
+			upgradeBtn.LocalTransparencyModifier = if isOwner then 0 else 1
+		end
+		for _, desc in ipairs(upgradeBtn:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.LocalTransparencyModifier = if isOwner then 0 else 1
+			end
+		end
+
+		local priceAnchor = upgradeBtn:FindFirstChild("PriceAnchor")
+		local priceBb = if priceAnchor then priceAnchor:FindFirstChild("PriceBillboard") else upgradeBtn:FindFirstChild("PriceBillboard", true)
+		if priceBb and priceBb:IsA("BillboardGui") then
+			priceBb.Enabled = isOwner
+			if isOwner then
+				local holder = priceBb:FindFirstChild("Holder")
+				local priceHolder = if holder then holder:FindFirstChild("PriceHolder") else nil
+				local priceLbl = if priceHolder then priceHolder:FindFirstChild("Price") else priceBb:FindFirstChild("Price", true)
+				if priceLbl and priceLbl:IsA("TextLabel") then
+					local nextStand = StandsConfig.Get(ownedBar + 1)
+					local priceGrad = priceLbl:FindFirstChildOfClass("UIGradient")
+					local gradTop: Color3
+					local gradBot: Color3
+					local solidCol: Color3
+					if nextStand == nil then
+						gradTop = Color3.fromRGB(255, 240, 120)
+						gradBot = Color3.fromRGB(255, 180, 35)
+						solidCol = Color3.fromRGB(255, 215, 65)
+					elseif money &gt;= nextStand.Price then
+						gradTop = Color3.fromRGB(220, 255, 220)
+						gradBot = Color3.fromRGB(85, 235, 105)
+						solidCol = Color3.fromRGB(115, 255, 130)
+					else
+						gradTop = Color3.fromRGB(255, 130, 130)
+						gradBot = Color3.fromRGB(255, 95, 95)
+						solidCol = Color3.fromRGB(255, 95, 95)
+					end
+					if priceGrad then
+						priceLbl.TextColor3 = Color3.new(1, 1, 1)
+						priceGrad.Color = ColorSequence.new(gradTop, gradBot)
+					else
+						priceLbl.TextColor3 = solidCol
+					end
+				end
+			end
+		end
+
+		local upgradePrompt = upgradeBtn:FindFirstChild("UpgradeStandPrompt") or upgradeBtn:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if upgradePrompt and upgradePrompt:IsA("ProximityPrompt") then
+			upgradePrompt.Enabled = isOwner
+		end
+	end
+
+	local function syncPlotVisibilityAndColors()
+		local plots = Workspace:FindFirstChild("Plots")
+		if not plots then
+			return
+		end
+		local money = ClientState.Data.Money or 0
+		local fenceLevel = ClientState.Data.FenceLevel or 0
+		local ownedBar = ClientState.Data.OwnedBar or 1
+
+		for _, plotModel in ipairs(plots:GetChildren()) do
+			local isOwner = isOwnerOfPlot(plotModel)
+			local plotFence = if isOwner then fenceLevel else (plotModel:GetAttribute("FenceLevel") or 0)
+			local plotBar = if isOwner then ownedBar else (plotModel:GetAttribute("OwnedBar") or 1)
+			applySignVisibilityAndColor(plotModel, isOwner, money, plotFence)
+			applyTrainingAreaVisibilityAndColor(plotModel, isOwner, money, plotBar)
+		end
+	end
+
+	ClientState.OnChanged(syncPlotVisibilityAndColors)
+	if localPlayer then
+		localPlayer:GetAttributeChangedSignal("PlotIndex"):Connect(syncPlotVisibilityAndColors)
+	end
+
+	-- Bind Fence &amp; Stand upgrade prompts on plots, filtered to LocalPlayer's assigned plot
 	task.spawn(function()
 		local plots = Workspace:WaitForChild("Plots", 10)
 		if not plots then
 			return
 		end
-		for _, plotModel in ipairs(plots:GetChildren()) do
+
+		local function bindPlot(plotModel: Instance)
+			plotModel:GetAttributeChangedSignal("OwnerUserId"):Connect(syncPlotVisibilityAndColors)
+			plotModel:GetAttributeChangedSignal("FenceLevel"):Connect(syncPlotVisibilityAndColors)
+			plotModel:GetAttributeChangedSignal("OwnedBar"):Connect(syncPlotVisibilityAndColors)
+
 			for _, desc in ipairs(plotModel:GetDescendants()) do
-				if desc:IsA("ProximityPrompt") and desc.Name == "FencePrompt" then
-					desc.Triggered:Connect(function()
-						if not isOwnPlot(plotModel) then
-							return
-						end
-						local res = PlotUpgradeFence:InvokeServer()
-						notifyIfError(res, "Upgrade failed")
-					end)
+				if desc:IsA("ProximityPrompt") then
+					if desc.Name == "FencePrompt" then
+						desc.Triggered:Connect(function()
+							if not isOwnerOfPlot(plotModel) then
+								return
+							end
+							local res = PlotUpgradeFence:InvokeServer()
+							if not notifyIfError(res, "Upgrade failed") and res and res.slots then
+								ClientState.Notify(("Upgraded Plot to %d Pet Slots!"):format(res.slots), Color3.fromRGB(115, 255, 130))
+							end
+						end)
+					elseif desc.Name == "UpgradeStandPrompt" then
+						desc.Triggered:Connect(function()
+							if not isOwnerOfPlot(plotModel) then
+								return
+							end
+							local res = PlotUpgradeStand:InvokeServer()
+							if not notifyIfError(res, "Stand upgrade failed") then
+								local standCfg = if res and res.newBar then StandsConfig.Get(res.newBar) else nil
+								local standName = if standCfg then standCfg.Name else "next tier"
+								ClientState.Notify(("Upgraded Stand to %s!"):format(standName), Color3.fromRGB(115, 255, 130))
+							end
+						end)
+					end
 				end
 			end
 		end
+
+		for _, plotModel in ipairs(plots:GetChildren()) do
+			bindPlot(plotModel)
+		end
+		plots.ChildAdded:Connect(function(child)
+			bindPlot(child)
+			syncPlotVisibilityAndColors()
+		end)
+		syncPlotVisibilityAndColors()
 	end)
 
 	return function()
@@ -1493846,16 +1494013,12 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
-local StandsConfig = require(Config:WaitForChild("StandsConfig"))
-local FenceConfig = require(Config:WaitForChild("FenceConfig"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
 local ShopBuyTrail = Remotes:WaitForChild("Shop_BuyTrail") :: RemoteFunction
 local ShopEquipTrail = Remotes:WaitForChild("Shop_EquipTrail") :: RemoteFunction
-local ShopBuyStand = Remotes:WaitForChild("Shop_BuyStand") :: RemoteFunction
-local PlotUpgradeFence = Remotes:WaitForChild("Plot_UpgradeFence") :: RemoteFunction
 
 local ShopController = {}
 
@@ -1493868,34 +1494031,11 @@ local function formatMult(mult: number): string
 end
 
 function ShopController.Init(rootGui: ScreenGui): (string?) -&gt; ()
-	local panel = UIStyle.ModalPanel(rootGui, "ShopModal", 520, 420, "SHOP")
-
-	local activeTab = "Trails"
-
-	local function makeTabBtn(text: string, xOffset: number, width: number): (TextButton, UIGradient)
-		local btn = UIStyle.GlossButton({
-			Parent = panel,
-			Text = text,
-			Size = UDim2.fromOffset(width, 34),
-			Position = UDim2.fromOffset(xOffset, 64),
-			TopColor = UIStyle.Colors.BlueA,
-			BottomColor = UIStyle.Colors.BlueB,
-			Corner = 10,
-			Stroke = 3,
-			TextStroke = 2,
-			ZIndex = 42,
-		})
-		local grad = btn:FindFirstChildOfClass("UIGradient") :: UIGradient
-		return btn, grad
-	end
-
-	local tabTrails, gradTrails = makeTabBtn("Trails", 14, 148)
-	local tabBars, gradBars = makeTabBtn("Training Bars", 172, 166)
-	local tabPlot, gradPlot = makeTabBtn("Plot Slots", 348, 158)
+	local panel = UIStyle.ModalPanel(rootGui, "ShopModal", 520, 420, "TRAIL SHOP")
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -28, 1, -118)
-	scroll.Position = UDim2.fromOffset(14, 106)
+	scroll.Size = UDim2.new(1, -28, 1, -76)
+	scroll.Position = UDim2.fromOffset(14, 64)
 	scroll.BackgroundTransparency = 1
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ScrollBarThickness = 6
@@ -1493906,14 +1494046,6 @@ function ShopController.Init(rootGui: ScreenGui): (string?) -&gt; ()
 	layout.Padding = UDim.new(0, 8)
 	layout.Parent = scroll
 
-	local function setTabActive(grad: UIGradient, isActive: boolean)
-		if isActive then
-			grad.Color = ColorSequence.new(UIStyle.Colors.BlueA, UIStyle.Colors.BlueB)
-		else
-			grad.Color = ColorSequence.new(UIStyle.Colors.GrayA, UIStyle.Colors.GrayB)
-		end
-	end
-
 	local function notifyIfError(res: any, fallback: string): boolean
 		if res and res.ok then
 			return false
@@ -1493923,207 +1494055,107 @@ function ShopController.Init(rootGui: ScreenGui): (string?) -&gt; ()
 	end
 
 	local function render()
-		setTabActive(gradTrails, activeTab == "Trails")
-		setTabActive(gradBars, activeTab == "Bars")
-		setTabActive(gradPlot, activeTab == "Plot")
-
 		for _, ch in ipairs(scroll:GetChildren()) do
 			if ch:IsA("Frame") then
 				ch:Destroy()
 			end
 		end
 
-		if activeTab == "Trails" then
-			local ownedMap = ClientState.Data.OwnedTrails or {}
-			local equippedId = ClientState.Data.EquippedTrail or "StarterTrail"
-			local money = ClientState.Data.Money or 0
-			for _, trail in ipairs(TrailsConfig.List) do
-				local isOwned = ownedMap[trail.Id] == true
-				local isEquipped = equippedId == trail.Id
+		local ownedMap = ClientState.Data.OwnedTrails or {}
+		local equippedId = ClientState.Data.EquippedTrail or "StarterTrail"
+		local money = ClientState.Data.Money or 0
+		for _, trail in ipairs(TrailsConfig.List) do
+			local isOwned = ownedMap[trail.Id] == true
+			local isEquipped = equippedId == trail.Id
 
-				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -10, 0, 62)
-				row.BackgroundColor3 = Color3.new(1, 1, 1)
-				row.ZIndex = 42
-				row.Parent = scroll
-				UIStyle.Corner(row, 12)
-				UIStyle.Stroke(row, if isEquipped then 3.5 else 2.5, if isEquipped then Color3.fromRGB(115, 255, 115) else UIStyle.Colors.StrokeDark)
-				UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
-
-				-- Trail color ribbon preview
-				local swatch = Instance.new("Frame")
-				swatch.Size = UDim2.fromOffset(48, 48)
-				swatch.Position = UDim2.fromOffset(8, 7)
-				swatch.BackgroundColor3 = Color3.new(1, 1, 1)
-				swatch.ZIndex = 43
-				swatch.Parent = row
-				UIStyle.Corner(swatch, 10)
-				UIStyle.Stroke(swatch, 2)
-				UIStyle.Gradient(swatch, trail.ColorA, trail.ColorB, 45)
-
-				UIStyle.Text({
-					Parent = row,
-					Text = trail.Name,
-					Size = UDim2.new(0.54, 0, 0.44, 0),
-					Position = UDim2.fromOffset(66, 6),
-					Color = trail.ColorA,
-					AlignX = Enum.TextXAlignment.Left,
-					StrokeThickness = 2.5,
-					ZIndex = 43,
-				})
-				UIStyle.Text({
-					Parent = row,
-					Text = ("%s Training XP"):format(formatMult(trail.XpMultiplier)),
-					Size = UDim2.new(0.54, 0, 0.34, 0),
-					Position = UDim2.fromOffset(66, 34),
-					Color = Color3.fromRGB(120, 235, 255),
-					AlignX = Enum.TextXAlignment.Left,
-					StrokeThickness = 2,
-					ZIndex = 43,
-				})
-
-				local btnText: string
-				local topCol: Color3
-				local botCol: Color3
-				if isEquipped then
-					btnText = "EQUIPPED"
-					topCol = UIStyle.Colors.GrayA
-					botCol = UIStyle.Colors.GrayB
-				elseif isOwned then
-					btnText = "EQUIP"
-					topCol = UIStyle.Colors.BlueA
-					botCol = UIStyle.Colors.BlueB
-				elseif money &gt;= trail.Price then
-					btnText = "$" .. NumberFormat.Format(trail.Price)
-					topCol = UIStyle.Colors.GreenA
-					botCol = UIStyle.Colors.GreenB
-				else
-					btnText = "$" .. NumberFormat.Format(trail.Price)
-					topCol = UIStyle.Colors.RedA
-					botCol = UIStyle.Colors.RedB
-				end
-
-				local actionBtn = UIStyle.GlossButton({
-					Parent = row,
-					Text = btnText,
-					Size = UDim2.new(0.25, 0, 0.72, 0),
-					Position = UDim2.new(0.73, 0, 0.14, 0),
-					TopColor = topCol,
-					BottomColor = botCol,
-					Corner = 10,
-					Stroke = 2.5,
-					ZIndex = 43,
-				})
-				actionBtn.MouseButton1Click:Connect(function()
-					if isEquipped then
-						return
-					end
-					if isOwned then
-						local res = ShopEquipTrail:InvokeServer(trail.Id)
-						notifyIfError(res, "Could not equip trail")
-					else
-						local res = ShopBuyTrail:InvokeServer(trail.Id)
-						notifyIfError(res, "Purchase failed")
-					end
-				end)
-			end
-		elseif activeTab == "Bars" then
-			local owned = ClientState.Data.OwnedBar or 1
-			for idx, stand in ipairs(StandsConfig.List) do
-				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -10, 0, 52)
-				row.BackgroundColor3 = Color3.new(1, 1, 1)
-				row.ZIndex = 42
-				row.Parent = scroll
-				UIStyle.Corner(row, 12)
-				UIStyle.Stroke(row, 2.5)
-				UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
-
-				UIStyle.Text({
-					Parent = row,
-					Text = ("%s  (+%s XP/rep)"):format(stand.Name, NumberFormat.Format(stand.XpPerRep)),
-					Size = UDim2.new(0.68, 0, 0.8, 0),
-					Position = UDim2.fromOffset(12, 5),
-					AlignX = Enum.TextXAlignment.Left,
-					StrokeThickness = 2.5,
-					ZIndex = 43,
-				})
-
-				local isOwned = owned &gt;= idx
-				local buyBtn = UIStyle.GlossButton({
-					Parent = row,
-					Text = if isOwned then "OWNED" else ("$" .. NumberFormat.Format(stand.Price)),
-					Size = UDim2.new(0.25, 0, 0.74, 0),
-					Position = UDim2.new(0.73, 0, 0.13, 0),
-					TopColor = if isOwned then UIStyle.Colors.GrayA else UIStyle.Colors.GreenA,
-					BottomColor = if isOwned then UIStyle.Colors.GrayB else UIStyle.Colors.GreenB,
-					Corner = 10,
-					Stroke = 2.5,
-					ZIndex = 43,
-				})
-				buyBtn.MouseButton1Click:Connect(function()
-					if owned &gt;= idx then
-						return
-					end
-					local res = ShopBuyStand:InvokeServer(idx)
-					notifyIfError(res, "Purchase failed")
-				end)
-			end
-		else
-			local curLvl = ClientState.Data.FenceLevel or 0
-			local nextUpg = FenceConfig.Get(curLvl + 1)
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, -10, 0, 82)
+			row.Size = UDim2.new(1, -10, 0, 62)
 			row.BackgroundColor3 = Color3.new(1, 1, 1)
 			row.ZIndex = 42
 			row.Parent = scroll
 			UIStyle.Corner(row, 12)
-			UIStyle.Stroke(row, 2.5)
+			UIStyle.Stroke(row, if isEquipped then 3.5 else 2.5, if isEquipped then Color3.fromRGB(115, 255, 115) else UIStyle.Colors.StrokeDark)
 			UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
+
+			-- Trail color ribbon preview
+			local swatch = Instance.new("Frame")
+			swatch.Size = UDim2.fromOffset(48, 48)
+			swatch.Position = UDim2.fromOffset(8, 7)
+			swatch.BackgroundColor3 = Color3.new(1, 1, 1)
+			swatch.ZIndex = 43
+			swatch.Parent = row
+			UIStyle.Corner(swatch, 10)
+			UIStyle.Stroke(swatch, 2)
+			UIStyle.Gradient(swatch, trail.ColorA, trail.ColorB, 45)
 
 			UIStyle.Text({
 				Parent = row,
-				Text = if nextUpg then ("Upgrade Plot to %d Pet Slots"):format(nextUpg.Slots) else "Plot Slots Maxed!",
-				Size = UDim2.new(0.64, 0, 0.78, 0),
-				Position = UDim2.fromOffset(14, 9),
+				Text = trail.Name,
+				Size = UDim2.new(0.54, 0, 0.44, 0),
+				Position = UDim2.fromOffset(66, 6),
+				Color = trail.ColorA,
 				AlignX = Enum.TextXAlignment.Left,
 				StrokeThickness = 2.5,
 				ZIndex = 43,
 			})
-
-			local buyBtn = UIStyle.GlossButton({
+			UIStyle.Text({
 				Parent = row,
-				Text = if nextUpg then ("$" .. NumberFormat.Format(nextUpg.Price)) else "MAX",
-				Size = UDim2.new(0.28, 0, 0.68, 0),
-				Position = UDim2.new(0.7, 0, 0.16, 0),
-				TopColor = if nextUpg then UIStyle.Colors.GreenA else UIStyle.Colors.GrayA,
-				BottomColor = if nextUpg then UIStyle.Colors.GreenB else UIStyle.Colors.GrayB,
+				Text = ("%s Training XP"):format(formatMult(trail.XpMultiplier)),
+				Size = UDim2.new(0.54, 0, 0.34, 0),
+				Position = UDim2.fromOffset(66, 34),
+				Color = Color3.fromRGB(120, 235, 255),
+				AlignX = Enum.TextXAlignment.Left,
+				StrokeThickness = 2,
+				ZIndex = 43,
+			})
+
+			local btnText: string
+			local topCol: Color3
+			local botCol: Color3
+			if isEquipped then
+				btnText = "EQUIPPED"
+				topCol = UIStyle.Colors.GrayA
+				botCol = UIStyle.Colors.GrayB
+			elseif isOwned then
+				btnText = "EQUIP"
+				topCol = UIStyle.Colors.BlueA
+				botCol = UIStyle.Colors.BlueB
+			elseif money &gt;= trail.Price then
+				btnText = "$" .. NumberFormat.Format(trail.Price)
+				topCol = UIStyle.Colors.GreenA
+				botCol = UIStyle.Colors.GreenB
+			else
+				btnText = "$" .. NumberFormat.Format(trail.Price)
+				topCol = UIStyle.Colors.RedA
+				botCol = UIStyle.Colors.RedB
+			end
+
+			local actionBtn = UIStyle.GlossButton({
+				Parent = row,
+				Text = btnText,
+				Size = UDim2.new(0.25, 0, 0.72, 0),
+				Position = UDim2.new(0.73, 0, 0.14, 0),
+				TopColor = topCol,
+				BottomColor = botCol,
 				Corner = 10,
 				Stroke = 2.5,
 				ZIndex = 43,
 			})
-			buyBtn.MouseButton1Click:Connect(function()
-				if nextUpg == nil then
+			actionBtn.MouseButton1Click:Connect(function()
+				if isEquipped then
 					return
 				end
-				local res = PlotUpgradeFence:InvokeServer()
-				notifyIfError(res, "Upgrade failed")
+				if isOwned then
+					local res = ShopEquipTrail:InvokeServer(trail.Id)
+					notifyIfError(res, "Could not equip trail")
+				else
+					local res = ShopBuyTrail:InvokeServer(trail.Id)
+					notifyIfError(res, "Purchase failed")
+				end
 			end)
 		end
 	end
 
-	tabTrails.MouseButton1Click:Connect(function()
-		activeTab = "Trails"
-		render()
-	end)
-	tabBars.MouseButton1Click:Connect(function()
-		activeTab = "Bars"
-		render()
-	end)
-	tabPlot.MouseButton1Click:Connect(function()
-		activeTab = "Plot"
-		render()
-	end)
 	ClientState.OnChanged(function()
 		if panel.Visible then
 			render()
@@ -1494143,9 +1494175,8 @@ function ShopController.Init(rootGui: ScreenGui): (string?) -&gt; ()
 		end
 	end)
 
-	return function(forceTab: string?)
-		if forceTab then
-			activeTab = forceTab
+	return function(_forceTab: string?)
+		if _forceTab then
 			panel.Visible = true
 			render()
 			return
@@ -1494182,15 +1494213,123 @@ local PullUpAnimMath = require(Shared:WaitForChild("PullUpAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 local TrainRep = Remotes:WaitForChild("Train_Rep") :: RemoteFunction
+local TrainSetState = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
 
 local TrainingController = {}
 local isTraining = false
 
-local function getStationBarPosition(stationModel: Instance?, promptParent: Instance): Vector3
-	if stationModel then
-		local standModel = stationModel:FindFirstChild("StandModel")
+type CharRig = {
+	motorsByPart: { [string]: Motor6D },
+	isR15: boolean,
+	hrp: BasePart?,
+	leftHand: BasePart?,
+	rightHand: BasePart?,
+}
+
+local rigCache: { [Model]: CharRig } = {}
+
+local function getCharRig(char: Model): CharRig
+	local cached = rigCache[char]
+	if cached then
+		return cached
+	end
+	local motorsByPart: { [string]: Motor6D } = {}
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") and desc.Part1 then
+			motorsByPart[desc.Part1.Name] = desc
+		end
+	end
+	local leftHand = char:FindFirstChild("LeftHand") :: BasePart?
+	local rightHand = char:FindFirstChild("RightHand") :: BasePart?
+	local rig: CharRig = {
+		motorsByPart = motorsByPart,
+		isR15 = leftHand ~= nil and rightHand ~= nil and motorsByPart["LowerTorso"] ~= nil,
+		hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?,
+		leftHand = leftHand,
+		rightHand = rightHand,
+	}
+	rigCache[char] = rig
+	return rig
+end
+
+local function resetCharMotors(char: Model)
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") then
+			desc.Transform = CFrame.new()
+		end
+	end
+end
+
+local function applyCharacterPullUpPose(char: Model, barPos: Vector3, elapsed: number, repInterval: number, snapHands: boolean)
+	local rig = getCharRig(char)
+	local timePos = PullUpAnimMath.SampleTimePosition(elapsed, repInterval, 1)
+
+	local function withRemoteBarShift(motor: Motor6D, baseTransform: CFrame): CFrame
+		if snapHands or not rig.hrp or not rig.hrp.Parent then
+			return baseTransform
+		end
+		local targetRootPos = barPos - Vector3.new(0, 3.2, 0)
+		local deltaWorld = targetRootPos - rig.hrp.Position
+		if deltaWorld.Magnitude &gt; 0.25 and deltaWorld.Magnitude &lt; 25 then
+			local localShift = (rig.hrp.CFrame * motor.C0):VectorToObjectSpace(deltaWorld)
+			return CFrame.new(localShift) * baseTransform
+		end
+		return baseTransform
+	end
+
+	if rig.isR15 then
+		for boneName, motor in pairs(rig.motorsByPart) do
+			if PullUpAnimMath.R15_TRACKS[boneName] and motor.Parent then
+				local cf = PullUpAnimMath.SampleBoneCFrame(boneName, timePos)
+				if boneName == "LowerTorso" then
+					cf = withRemoteBarShift(motor, cf)
+				end
+				motor.Transform = cf
+			end
+		end
+	else
+		-- R6 fallback mapped to the exact LowerTorso lift curve
+		local ltPos = PullUpAnimMath.SampleBonePosition("LowerTorso", timePos)
+		local phase = math.clamp((ltPos.Y - 0.55) / (1.625 - 0.55), 0, 1)
+		local rootJoint = rig.motorsByPart["Torso"]
+		if rootJoint and rootJoint.Parent then
+			rootJoint.Transform = withRemoteBarShift(rootJoint, CFrame.new(0, 0, ltPos.Y - 0.55))
+		end
+		local lShoulder = rig.motorsByPart["Left Arm"]
+		if lShoulder and lShoulder.Parent then
+			lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(165 - 65 * phase))
+		end
+		local rShoulder = rig.motorsByPart["Right Arm"]
+		if rShoulder and rShoulder.Parent then
+			rShoulder.Transform = CFrame.Angles(0, 0, math.rad(165 - 65 * phase))
+		end
+	end
+
+	if snapHands and rig.hrp and rig.hrp.Parent then
+		if rig.isR15 and rig.leftHand and rig.rightHand and rig.leftHand.Parent and rig.rightHand.Parent then
+			local offset = PullUpAnimMath.ComputeHandLockOffset(barPos, rig.leftHand.Position, rig.rightHand.Position)
+			if offset.Magnitude &gt; 0.001 then
+				rig.hrp.CFrame = rig.hrp.CFrame + offset
+			end
+		elseif not rig.isR15 then
+			local lArm = char:FindFirstChild("Left Arm") :: BasePart?
+			local rArm = char:FindFirstChild("Right Arm") :: BasePart?
+			if lArm and rArm then
+				local midTop = (lArm.Position + rArm.Position) * 0.5 + Vector3.new(0, 0.9, 0)
+				local offset = barPos - midTop
+				if offset.Magnitude &gt; 0.001 then
+					rig.hrp.CFrame = rig.hrp.CFrame + offset
+				end
+			end
+		end
+	end
+end
+
+local function getStationBarPosition(trainingArea: Instance?, promptParent: Instance): Vector3
+	if trainingArea then
+		local standModel = trainingArea:FindFirstChild("StandModel")
 		if standModel then
-			local barFolder = standModel:FindFirstChild("Bar")
+			local barFolder = standModel:FindFirstChild("Bar", true)
 			if barFolder then
 				local mainBar = barFolder:FindFirstChild("Main")
 				if mainBar and mainBar:IsA("BasePart") then
@@ -1494214,6 +1494353,38 @@ local function getStationBarPosition(stationModel: Instance?, promptParent: Inst
 		return promptParent.Position + Vector3.new(0, 9.9, 0)
 	end
 	return Vector3.new(62, 1460.5, -42)
+end
+
+local function isPlotOwnedBy(plotModel: Instance, player: Player?): boolean
+	if not player then
+		return false
+	end
+	local ownerId = plotModel:GetAttribute("OwnerUserId")
+	if ownerId ~= nil then
+		return ownerId == player.UserId
+	end
+	local myIdx = player:GetAttribute("PlotIndex")
+	return typeof(myIdx) == "number" and myIdx &gt; 0 and plotModel.Name == ("Plot_" .. tostring(myIdx))
+end
+
+local function findPlotForPlayer(player: Player): Instance?
+	local plots = Workspace:FindFirstChild("Plots")
+	if not plots then
+		return nil
+	end
+	local plotIdx = player:GetAttribute("PlotIndex")
+	if typeof(plotIdx) == "number" and plotIdx &gt; 0 then
+		local direct = plots:FindFirstChild("Plot_" .. tostring(plotIdx))
+		if direct then
+			return direct
+		end
+	end
+	for _, plotModel in ipairs(plots:GetChildren()) do
+		if plotModel:GetAttribute("OwnerUserId") == player.UserId then
+			return plotModel
+		end
+	end
+	return nil
 end
 
 function TrainingController.Init(rootGui: ScreenGui)
@@ -1494249,12 +1494420,14 @@ function TrainingController.Init(rootGui: ScreenGui)
 
 		isTraining = true
 		ClientState.SetHudVisible(false)
+		TrainSetState:FireServer(true)
 		local stopRequested = false
 
 		local padPart = if prompt.Parent and prompt.Parent:IsA("BasePart") then prompt.Parent else nil
 		local barPos = getStationBarPosition(stationModel, prompt.Parent :: Instance)
 
 		local prevPromptEnabled = prompt.Enabled
+		prompt:SetAttribute("SessionActive", true)
 		prompt.Enabled = false
 
 		local animateScript = char:FindFirstChild("Animate")
@@ -1494286,17 +1494459,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 		local initialRootPos = barPos - Vector3.new(0, 3.2, 0)
 		hrp.CFrame = CFrame.lookAt(initialRootPos, initialRootPos + Vector3.new(0, 0, 1))
 
-		-- Collect Motor6Ds by Part1 name
-		local motorsByPart: { [string]: Motor6D } = {}
-		for _, desc in ipairs(char:GetDescendants()) do
-			if desc:IsA("Motor6D") and desc.Part1 then
-				motorsByPart[desc.Part1.Name] = desc
-			end
-		end
-
-		local leftHand = char:FindFirstChild("LeftHand") :: BasePart?
-		local rightHand = char:FindFirstChild("RightHand") :: BasePart?
-		local isR15 = leftHand ~= nil and rightHand ~= nil and motorsByPart["LowerTorso"] ~= nil
+		rigCache[char] = nil
+		getCharRig(char)
 
 		local cam = Workspace.CurrentCamera
 		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
@@ -1494310,52 +1494474,6 @@ function TrainingController.Init(rootGui: ScreenGui)
 		local trainStart = os.clock()
 		local lastRepIdx = -1
 		local repInFlight = false
-
-		local function applyPullUpPose(elapsed: number)
-			local timePos = PullUpAnimMath.SampleTimePosition(elapsed, repInterval, 1)
-			if isR15 then
-				for boneName, motor in pairs(motorsByPart) do
-					if PullUpAnimMath.R15_TRACKS[boneName] then
-						motor.Transform = PullUpAnimMath.SampleBoneCFrame(boneName, timePos)
-					end
-				end
-			else
-				-- R6 fallback mapped to the exact LowerTorso lift curve
-				local ltPos = PullUpAnimMath.SampleBonePosition("LowerTorso", timePos)
-				local phase = math.clamp((ltPos.Y - 0.55) / (1.625 - 0.55), 0, 1)
-				local rootJoint = motorsByPart["Torso"]
-				if rootJoint then
-					rootJoint.Transform = CFrame.new(0, 0, ltPos.Y - 0.55)
-				end
-				local lShoulder = motorsByPart["Left Arm"]
-				if lShoulder then
-					lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(165 - 65 * phase))
-				end
-				local rShoulder = motorsByPart["Right Arm"]
-				if rShoulder then
-					rShoulder.Transform = CFrame.Angles(0, 0, math.rad(165 - 65 * phase))
-				end
-			end
-		end
-
-		local function snapHandsToBar()
-			if isR15 and leftHand and rightHand and leftHand.Parent and rightHand.Parent then
-				local offset = PullUpAnimMath.ComputeHandLockOffset(barPos, leftHand.Position, rightHand.Position)
-				if offset.Magnitude &gt; 0.001 then
-					hrp.CFrame = hrp.CFrame + offset
-				end
-			elseif not isR15 then
-				local lArm = char:FindFirstChild("Left Arm") :: BasePart?
-				local rArm = char:FindFirstChild("Right Arm") :: BasePart?
-				if lArm and rArm then
-					local midTop = (lArm.Position + rArm.Position) * 0.5 + Vector3.new(0, 0.9, 0)
-					local offset = barPos - midTop
-					if offset.Magnitude &gt; 0.001 then
-						hrp.CFrame = hrp.CFrame + offset
-					end
-				end
-			end
-		end
 
 		stopBtn.Visible = true
 		local stopClickConn = stopBtn.MouseButton1Click:Connect(function()
@@ -1494374,10 +1494492,10 @@ function TrainingController.Init(rootGui: ScreenGui)
 		end)
 
 		local steppedConn = RunService.Stepped:Connect(function()
-			applyPullUpPose(os.clock() - trainStart)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
 		end)
 		local renderConn = RunService.RenderStepped:Connect(function()
-			applyPullUpPose(os.clock() - trainStart)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
 			if cam then
 				local camPos, focusPos = PullUpAnimMath.ComputeTrainingCamera(barPos)
 				cam.CFrame = CFrame.lookAt(camPos, focusPos)
@@ -1494385,7 +1494503,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			end
 		end)
 		local heartbeatConn = RunService.Heartbeat:Connect(function()
-			snapHandsToBar()
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, true)
 		end)
 
 		local function flashLevelUp()
@@ -1494444,11 +1494562,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 		diedConn:Disconnect()
 		stopBtn.Visible = false
 
-		for _, motor in pairs(motorsByPart) do
-			if motor.Parent then
-				motor.Transform = CFrame.new()
-			end
-		end
+		resetCharMotors(char)
+		rigCache[char] = nil
 
 		if hrp.Parent then
 			hrp.Anchored = prevAnchored
@@ -1494466,6 +1494581,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			animateScript.Disabled = prevAnimateDisabled
 		end
 		if prompt.Parent then
+			prompt:SetAttribute("SessionActive", nil)
 			prompt.Enabled = prevPromptEnabled
 		end
 		if cam then
@@ -1494473,21 +1494589,100 @@ function TrainingController.Init(rootGui: ScreenGui)
 			cam.FieldOfView = prevFov
 		end
 
+		TrainSetState:FireServer(false)
 		ClientState.SetHudVisible(true)
 		isTraining = false
 	end
 
 	task.spawn(function()
-		local stationsFolder = Workspace:WaitForChild("TrainingStations", 10)
-		if not stationsFolder then
+		local plotsFolder = Workspace:WaitForChild("Plots", 10)
+		if not plotsFolder then
 			return
 		end
-		for _, station in ipairs(stationsFolder:GetChildren()) do
-			for _, desc in ipairs(station:GetDescendants()) do
-				if desc:IsA("ProximityPrompt") then
+		local function bindPlotTrainPrompt(plotModel: Instance)
+			local trainingArea = plotModel:FindFirstChild("TrainingArea")
+			if not trainingArea then
+				return
+			end
+			for _, desc in ipairs(trainingArea:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Name == "TrainPrompt" then
 					desc.Triggered:Connect(function()
-						task.spawn(startTrainingSession, desc, station)
+						if not isPlotOwnedBy(plotModel, Players.LocalPlayer) then
+							return
+						end
+						task.spawn(startTrainingSession, desc, trainingArea)
 					end)
+				end
+			end
+		end
+		for _, plotModel in ipairs(plotsFolder:GetChildren()) do
+			bindPlotTrainPrompt(plotModel)
+		end
+		plotsFolder.ChildAdded:Connect(bindPlotTrainPrompt)
+	end)
+
+	-- Animate other players who are training on their own plots
+	local remoteTrainers: { [Player]: { startClock: number, char: Model? } } = {}
+	local function stopRemoteTrainer(otherPlayer: Player)
+		local entry = remoteTrainers[otherPlayer]
+		if entry then
+			if entry.char then
+				if entry.char.Parent then
+					resetCharMotors(entry.char)
+				end
+				rigCache[entry.char] = nil
+			end
+			remoteTrainers[otherPlayer] = nil
+		end
+	end
+
+	local function watchPlayerTrainingAttr(p: Player)
+		if p == Players.LocalPlayer then
+			return
+		end
+		p:GetAttributeChangedSignal("IsTraining"):Connect(function()
+			if p:GetAttribute("IsTraining") ~= true then
+				stopRemoteTrainer(p)
+			end
+		end)
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		watchPlayerTrainingAttr(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayerTrainingAttr)
+	Players.PlayerRemoving:Connect(stopRemoteTrainer)
+
+	RunService.RenderStepped:Connect(function()
+		local repInterval = math.max(GameConfig.TrainCooldown or 0.45, PullUpAnimMath.DEFAULT_REP_INTERVAL)
+		local localPlayer = Players.LocalPlayer
+		local now = os.clock()
+		for _, otherPlayer in ipairs(Players:GetPlayers()) do
+			if otherPlayer ~= localPlayer then
+				local active = otherPlayer:GetAttribute("IsTraining") == true
+				local char = otherPlayer.Character
+				if active and char and char.Parent then
+					local entry = remoteTrainers[otherPlayer]
+					if not entry then
+						entry = { startClock = now, char = char }
+						remoteTrainers[otherPlayer] = entry
+					elseif entry.char ~= char then
+						if entry.char then
+							if entry.char.Parent then
+								resetCharMotors(entry.char)
+							end
+							rigCache[entry.char] = nil
+						end
+						entry.char = char
+						entry.startClock = now
+					end
+					local plotModel = findPlotForPlayer(otherPlayer)
+					local trainingArea = if plotModel then plotModel:FindFirstChild("TrainingArea") else nil
+					local trainingSpot = if trainingArea then trainingArea:FindFirstChild("TrainingSpot") else nil
+					local barPos = getStationBarPosition(trainingArea, trainingSpot or (char :: Instance))
+					applyCharacterPullUpPose(char, barPos, now - entry.startClock, repInterval, false)
+				else
+					stopRemoteTrainer(otherPlayer)
 				end
 			end
 		end

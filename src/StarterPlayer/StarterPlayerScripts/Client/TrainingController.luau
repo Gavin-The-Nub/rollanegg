@@ -16,15 +16,123 @@ local PullUpAnimMath = require(Shared:WaitForChild("PullUpAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 local TrainRep = Remotes:WaitForChild("Train_Rep") :: RemoteFunction
+local TrainSetState = Remotes:WaitForChild("Train_SetState") :: RemoteEvent
 
 local TrainingController = {}
 local isTraining = false
 
-local function getStationBarPosition(stationModel: Instance?, promptParent: Instance): Vector3
-	if stationModel then
-		local standModel = stationModel:FindFirstChild("StandModel")
+type CharRig = {
+	motorsByPart: { [string]: Motor6D },
+	isR15: boolean,
+	hrp: BasePart?,
+	leftHand: BasePart?,
+	rightHand: BasePart?,
+}
+
+local rigCache: { [Model]: CharRig } = {}
+
+local function getCharRig(char: Model): CharRig
+	local cached = rigCache[char]
+	if cached then
+		return cached
+	end
+	local motorsByPart: { [string]: Motor6D } = {}
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") and desc.Part1 then
+			motorsByPart[desc.Part1.Name] = desc
+		end
+	end
+	local leftHand = char:FindFirstChild("LeftHand") :: BasePart?
+	local rightHand = char:FindFirstChild("RightHand") :: BasePart?
+	local rig: CharRig = {
+		motorsByPart = motorsByPart,
+		isR15 = leftHand ~= nil and rightHand ~= nil and motorsByPart["LowerTorso"] ~= nil,
+		hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?,
+		leftHand = leftHand,
+		rightHand = rightHand,
+	}
+	rigCache[char] = rig
+	return rig
+end
+
+local function resetCharMotors(char: Model)
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("Motor6D") then
+			desc.Transform = CFrame.new()
+		end
+	end
+end
+
+local function applyCharacterPullUpPose(char: Model, barPos: Vector3, elapsed: number, repInterval: number, snapHands: boolean)
+	local rig = getCharRig(char)
+	local timePos = PullUpAnimMath.SampleTimePosition(elapsed, repInterval, 1)
+
+	local function withRemoteBarShift(motor: Motor6D, baseTransform: CFrame): CFrame
+		if snapHands or not rig.hrp or not rig.hrp.Parent then
+			return baseTransform
+		end
+		local targetRootPos = barPos - Vector3.new(0, 3.2, 0)
+		local deltaWorld = targetRootPos - rig.hrp.Position
+		if deltaWorld.Magnitude > 0.25 and deltaWorld.Magnitude < 25 then
+			local localShift = (rig.hrp.CFrame * motor.C0):VectorToObjectSpace(deltaWorld)
+			return CFrame.new(localShift) * baseTransform
+		end
+		return baseTransform
+	end
+
+	if rig.isR15 then
+		for boneName, motor in pairs(rig.motorsByPart) do
+			if PullUpAnimMath.R15_TRACKS[boneName] and motor.Parent then
+				local cf = PullUpAnimMath.SampleBoneCFrame(boneName, timePos)
+				if boneName == "LowerTorso" then
+					cf = withRemoteBarShift(motor, cf)
+				end
+				motor.Transform = cf
+			end
+		end
+	else
+		-- R6 fallback mapped to the exact LowerTorso lift curve
+		local ltPos = PullUpAnimMath.SampleBonePosition("LowerTorso", timePos)
+		local phase = math.clamp((ltPos.Y - 0.55) / (1.625 - 0.55), 0, 1)
+		local rootJoint = rig.motorsByPart["Torso"]
+		if rootJoint and rootJoint.Parent then
+			rootJoint.Transform = withRemoteBarShift(rootJoint, CFrame.new(0, 0, ltPos.Y - 0.55))
+		end
+		local lShoulder = rig.motorsByPart["Left Arm"]
+		if lShoulder and lShoulder.Parent then
+			lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(165 - 65 * phase))
+		end
+		local rShoulder = rig.motorsByPart["Right Arm"]
+		if rShoulder and rShoulder.Parent then
+			rShoulder.Transform = CFrame.Angles(0, 0, math.rad(165 - 65 * phase))
+		end
+	end
+
+	if snapHands and rig.hrp and rig.hrp.Parent then
+		if rig.isR15 and rig.leftHand and rig.rightHand and rig.leftHand.Parent and rig.rightHand.Parent then
+			local offset = PullUpAnimMath.ComputeHandLockOffset(barPos, rig.leftHand.Position, rig.rightHand.Position)
+			if offset.Magnitude > 0.001 then
+				rig.hrp.CFrame = rig.hrp.CFrame + offset
+			end
+		elseif not rig.isR15 then
+			local lArm = char:FindFirstChild("Left Arm") :: BasePart?
+			local rArm = char:FindFirstChild("Right Arm") :: BasePart?
+			if lArm and rArm then
+				local midTop = (lArm.Position + rArm.Position) * 0.5 + Vector3.new(0, 0.9, 0)
+				local offset = barPos - midTop
+				if offset.Magnitude > 0.001 then
+					rig.hrp.CFrame = rig.hrp.CFrame + offset
+				end
+			end
+		end
+	end
+end
+
+local function getStationBarPosition(trainingArea: Instance?, promptParent: Instance): Vector3
+	if trainingArea then
+		local standModel = trainingArea:FindFirstChild("StandModel")
 		if standModel then
-			local barFolder = standModel:FindFirstChild("Bar")
+			local barFolder = standModel:FindFirstChild("Bar", true)
 			if barFolder then
 				local mainBar = barFolder:FindFirstChild("Main")
 				if mainBar and mainBar:IsA("BasePart") then
@@ -48,6 +156,38 @@ local function getStationBarPosition(stationModel: Instance?, promptParent: Inst
 		return promptParent.Position + Vector3.new(0, 9.9, 0)
 	end
 	return Vector3.new(62, 1460.5, -42)
+end
+
+local function isPlotOwnedBy(plotModel: Instance, player: Player?): boolean
+	if not player then
+		return false
+	end
+	local ownerId = plotModel:GetAttribute("OwnerUserId")
+	if ownerId ~= nil then
+		return ownerId == player.UserId
+	end
+	local myIdx = player:GetAttribute("PlotIndex")
+	return typeof(myIdx) == "number" and myIdx > 0 and plotModel.Name == ("Plot_" .. tostring(myIdx))
+end
+
+local function findPlotForPlayer(player: Player): Instance?
+	local plots = Workspace:FindFirstChild("Plots")
+	if not plots then
+		return nil
+	end
+	local plotIdx = player:GetAttribute("PlotIndex")
+	if typeof(plotIdx) == "number" and plotIdx > 0 then
+		local direct = plots:FindFirstChild("Plot_" .. tostring(plotIdx))
+		if direct then
+			return direct
+		end
+	end
+	for _, plotModel in ipairs(plots:GetChildren()) do
+		if plotModel:GetAttribute("OwnerUserId") == player.UserId then
+			return plotModel
+		end
+	end
+	return nil
 end
 
 function TrainingController.Init(rootGui: ScreenGui)
@@ -83,12 +223,14 @@ function TrainingController.Init(rootGui: ScreenGui)
 
 		isTraining = true
 		ClientState.SetHudVisible(false)
+		TrainSetState:FireServer(true)
 		local stopRequested = false
 
 		local padPart = if prompt.Parent and prompt.Parent:IsA("BasePart") then prompt.Parent else nil
 		local barPos = getStationBarPosition(stationModel, prompt.Parent :: Instance)
 
 		local prevPromptEnabled = prompt.Enabled
+		prompt:SetAttribute("SessionActive", true)
 		prompt.Enabled = false
 
 		local animateScript = char:FindFirstChild("Animate")
@@ -120,17 +262,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 		local initialRootPos = barPos - Vector3.new(0, 3.2, 0)
 		hrp.CFrame = CFrame.lookAt(initialRootPos, initialRootPos + Vector3.new(0, 0, 1))
 
-		-- Collect Motor6Ds by Part1 name
-		local motorsByPart: { [string]: Motor6D } = {}
-		for _, desc in ipairs(char:GetDescendants()) do
-			if desc:IsA("Motor6D") and desc.Part1 then
-				motorsByPart[desc.Part1.Name] = desc
-			end
-		end
-
-		local leftHand = char:FindFirstChild("LeftHand") :: BasePart?
-		local rightHand = char:FindFirstChild("RightHand") :: BasePart?
-		local isR15 = leftHand ~= nil and rightHand ~= nil and motorsByPart["LowerTorso"] ~= nil
+		rigCache[char] = nil
+		getCharRig(char)
 
 		local cam = Workspace.CurrentCamera
 		local prevCamType = if cam then cam.CameraType else Enum.CameraType.Custom
@@ -144,52 +277,6 @@ function TrainingController.Init(rootGui: ScreenGui)
 		local trainStart = os.clock()
 		local lastRepIdx = -1
 		local repInFlight = false
-
-		local function applyPullUpPose(elapsed: number)
-			local timePos = PullUpAnimMath.SampleTimePosition(elapsed, repInterval, 1)
-			if isR15 then
-				for boneName, motor in pairs(motorsByPart) do
-					if PullUpAnimMath.R15_TRACKS[boneName] then
-						motor.Transform = PullUpAnimMath.SampleBoneCFrame(boneName, timePos)
-					end
-				end
-			else
-				-- R6 fallback mapped to the exact LowerTorso lift curve
-				local ltPos = PullUpAnimMath.SampleBonePosition("LowerTorso", timePos)
-				local phase = math.clamp((ltPos.Y - 0.55) / (1.625 - 0.55), 0, 1)
-				local rootJoint = motorsByPart["Torso"]
-				if rootJoint then
-					rootJoint.Transform = CFrame.new(0, 0, ltPos.Y - 0.55)
-				end
-				local lShoulder = motorsByPart["Left Arm"]
-				if lShoulder then
-					lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(165 - 65 * phase))
-				end
-				local rShoulder = motorsByPart["Right Arm"]
-				if rShoulder then
-					rShoulder.Transform = CFrame.Angles(0, 0, math.rad(165 - 65 * phase))
-				end
-			end
-		end
-
-		local function snapHandsToBar()
-			if isR15 and leftHand and rightHand and leftHand.Parent and rightHand.Parent then
-				local offset = PullUpAnimMath.ComputeHandLockOffset(barPos, leftHand.Position, rightHand.Position)
-				if offset.Magnitude > 0.001 then
-					hrp.CFrame = hrp.CFrame + offset
-				end
-			elseif not isR15 then
-				local lArm = char:FindFirstChild("Left Arm") :: BasePart?
-				local rArm = char:FindFirstChild("Right Arm") :: BasePart?
-				if lArm and rArm then
-					local midTop = (lArm.Position + rArm.Position) * 0.5 + Vector3.new(0, 0.9, 0)
-					local offset = barPos - midTop
-					if offset.Magnitude > 0.001 then
-						hrp.CFrame = hrp.CFrame + offset
-					end
-				end
-			end
-		end
 
 		stopBtn.Visible = true
 		local stopClickConn = stopBtn.MouseButton1Click:Connect(function()
@@ -208,10 +295,10 @@ function TrainingController.Init(rootGui: ScreenGui)
 		end)
 
 		local steppedConn = RunService.Stepped:Connect(function()
-			applyPullUpPose(os.clock() - trainStart)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
 		end)
 		local renderConn = RunService.RenderStepped:Connect(function()
-			applyPullUpPose(os.clock() - trainStart)
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, false)
 			if cam then
 				local camPos, focusPos = PullUpAnimMath.ComputeTrainingCamera(barPos)
 				cam.CFrame = CFrame.lookAt(camPos, focusPos)
@@ -219,7 +306,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			end
 		end)
 		local heartbeatConn = RunService.Heartbeat:Connect(function()
-			snapHandsToBar()
+			applyCharacterPullUpPose(char, barPos, os.clock() - trainStart, repInterval, true)
 		end)
 
 		local function flashLevelUp()
@@ -278,11 +365,8 @@ function TrainingController.Init(rootGui: ScreenGui)
 		diedConn:Disconnect()
 		stopBtn.Visible = false
 
-		for _, motor in pairs(motorsByPart) do
-			if motor.Parent then
-				motor.Transform = CFrame.new()
-			end
-		end
+		resetCharMotors(char)
+		rigCache[char] = nil
 
 		if hrp.Parent then
 			hrp.Anchored = prevAnchored
@@ -300,6 +384,7 @@ function TrainingController.Init(rootGui: ScreenGui)
 			animateScript.Disabled = prevAnimateDisabled
 		end
 		if prompt.Parent then
+			prompt:SetAttribute("SessionActive", nil)
 			prompt.Enabled = prevPromptEnabled
 		end
 		if cam then
@@ -307,21 +392,100 @@ function TrainingController.Init(rootGui: ScreenGui)
 			cam.FieldOfView = prevFov
 		end
 
+		TrainSetState:FireServer(false)
 		ClientState.SetHudVisible(true)
 		isTraining = false
 	end
 
 	task.spawn(function()
-		local stationsFolder = Workspace:WaitForChild("TrainingStations", 10)
-		if not stationsFolder then
+		local plotsFolder = Workspace:WaitForChild("Plots", 10)
+		if not plotsFolder then
 			return
 		end
-		for _, station in ipairs(stationsFolder:GetChildren()) do
-			for _, desc in ipairs(station:GetDescendants()) do
-				if desc:IsA("ProximityPrompt") then
+		local function bindPlotTrainPrompt(plotModel: Instance)
+			local trainingArea = plotModel:FindFirstChild("TrainingArea")
+			if not trainingArea then
+				return
+			end
+			for _, desc in ipairs(trainingArea:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Name == "TrainPrompt" then
 					desc.Triggered:Connect(function()
-						task.spawn(startTrainingSession, desc, station)
+						if not isPlotOwnedBy(plotModel, Players.LocalPlayer) then
+							return
+						end
+						task.spawn(startTrainingSession, desc, trainingArea)
 					end)
+				end
+			end
+		end
+		for _, plotModel in ipairs(plotsFolder:GetChildren()) do
+			bindPlotTrainPrompt(plotModel)
+		end
+		plotsFolder.ChildAdded:Connect(bindPlotTrainPrompt)
+	end)
+
+	-- Animate other players who are training on their own plots
+	local remoteTrainers: { [Player]: { startClock: number, char: Model? } } = {}
+	local function stopRemoteTrainer(otherPlayer: Player)
+		local entry = remoteTrainers[otherPlayer]
+		if entry then
+			if entry.char then
+				if entry.char.Parent then
+					resetCharMotors(entry.char)
+				end
+				rigCache[entry.char] = nil
+			end
+			remoteTrainers[otherPlayer] = nil
+		end
+	end
+
+	local function watchPlayerTrainingAttr(p: Player)
+		if p == Players.LocalPlayer then
+			return
+		end
+		p:GetAttributeChangedSignal("IsTraining"):Connect(function()
+			if p:GetAttribute("IsTraining") ~= true then
+				stopRemoteTrainer(p)
+			end
+		end)
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		watchPlayerTrainingAttr(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayerTrainingAttr)
+	Players.PlayerRemoving:Connect(stopRemoteTrainer)
+
+	RunService.RenderStepped:Connect(function()
+		local repInterval = math.max(GameConfig.TrainCooldown or 0.45, PullUpAnimMath.DEFAULT_REP_INTERVAL)
+		local localPlayer = Players.LocalPlayer
+		local now = os.clock()
+		for _, otherPlayer in ipairs(Players:GetPlayers()) do
+			if otherPlayer ~= localPlayer then
+				local active = otherPlayer:GetAttribute("IsTraining") == true
+				local char = otherPlayer.Character
+				if active and char and char.Parent then
+					local entry = remoteTrainers[otherPlayer]
+					if not entry then
+						entry = { startClock = now, char = char }
+						remoteTrainers[otherPlayer] = entry
+					elseif entry.char ~= char then
+						if entry.char then
+							if entry.char.Parent then
+								resetCharMotors(entry.char)
+							end
+							rigCache[entry.char] = nil
+						end
+						entry.char = char
+						entry.startClock = now
+					end
+					local plotModel = findPlotForPlayer(otherPlayer)
+					local trainingArea = if plotModel then plotModel:FindFirstChild("TrainingArea") else nil
+					local trainingSpot = if trainingArea then trainingArea:FindFirstChild("TrainingSpot") else nil
+					local barPos = getStationBarPosition(trainingArea, trainingSpot or (char :: Instance))
+					applyCharacterPullUpPose(char, barPos, now - entry.startClock, repInterval, false)
+				else
+					stopRemoteTrainer(otherPlayer)
 				end
 			end
 		end

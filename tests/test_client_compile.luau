@@ -139,4 +139,18 @@ ClientState.Update({
 })
 Runner.assertTrue(ClientState.DiscoveredPets["Forest_Snail"] == true, "DiscoveredPets tracks seen petId")
 
+-- 6. Static checks for on-plot training, owner-only plot visibility, and streamlined trail-only shop
+local trainingSrc = fs.readFile(CLIENT_DIR .. "/TrainingController.luau")
+Runner.assertTrue(string.find(trainingSrc, "Plots", 1, true) ~= nil, "TrainingController must reference Plots")
+Runner.assertTrue(string.find(trainingSrc, "Train_SetState", 1, true) ~= nil, "TrainingController must reference Train_SetState")
+Runner.assertTrue(string.find(trainingSrc, "TrainingStations", 1, true) == nil, "TrainingController must not reference TrainingStations")
+
+local shopSrc = fs.readFile(CLIENT_DIR .. "/ShopController.luau")
+Runner.assertTrue(string.find(shopSrc, "Training Bars", 1, true) == nil, "ShopController must not reference Training Bars")
+Runner.assertTrue(string.find(shopSrc, "Plot Slots", 1, true) == nil, "ShopController must not reference Plot Slots")
+
+local plotSrc = fs.readFile(CLIENT_DIR .. "/PlotController.luau")
+Runner.assertTrue(string.find(plotSrc, "Plot_UpgradeStand", 1, true) ~= nil, "PlotController must reference Plot_UpgradeStand")
+Runner.assertTrue(string.find(plotSrc, "LocalTransparencyModifier", 1, true) ~= nil, "PlotController must reference LocalTransparencyModifier")
+
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")
