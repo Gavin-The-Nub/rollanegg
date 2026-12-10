@@ -247,19 +247,44 @@ local dsStorage: { [string]: any } = {
 			["pet-abc"] = { uid = "pet-abc", petId = "Forest_Frog" },
 		},
 	},
+	User_204 = {
+		Money = 4321,
+		Level = 7,
+	},
+	player_204 = {
+		Money = 111,
+		Level = 2,
+	},
+	User_203 = {
+		Money = 1500,
+		LastLogoutTime = 12345,
+	},
 }
+local function cloneValue(v: any): any
+	if type(v) ~= "table" then
+		return v
+	end
+	local copy: { [any]: any } = {}
+	for k, val in pairs(v) do
+		copy[k] = cloneValue(val)
+	end
+	return copy
+end
 local lastUserIds: { number }? = nil
+local dsWriteCalls = 0
 local mockDs = {
 	GetAsync = function(_self, k: string)
-		return dsStorage[k]
+		return cloneValue(dsStorage[k])
 	end,
 	UpdateAsync = function(_self, k: string, cb: (any) -> (any, { number }?))
+		dsWriteCalls += 1
 		local nextVal, userIds = cb(dsStorage[k])
 		dsStorage[k] = nextVal
 		lastUserIds = userIds
 		return nextVal
 	end,
 	SetAsync = function(_self, k: string, v: any)
+		dsWriteCalls += 1
 		dsStorage[k] = v
 	end,
 }
@@ -289,6 +314,25 @@ Runner.assertEq(DsPlayerDataService.SavePlayer(p202), true, "SavePlayer returns 
 Runner.assertEq(dsStorage.User_202.Money, 999, "DataStore persisted updated Money under User_202")
 Runner.assertTrue(dsStorage.User_202.LastLogoutTime > 0, "SavePlayer sets LastLogoutTime")
 Runner.assertEq(lastUserIds and lastUserIds[1], 202, "UpdateAsync tags {player.UserId}")
+
+-- User_<uid> takes precedence when both User_<uid> and player_<uid> exist
+local p204 = { UserId = 204, Name = "DualKeyUser" }
+local d204 = DsPlayerDataService.LoadPlayer(p204)
+Runner.assertEq(d204.Money, 4321, "User_<uid> takes precedence over player_<uid> for Money")
+Runner.assertEq(d204.Level, 7, "User_<uid> takes precedence over player_<uid> for Level")
+DsPlayerDataService.DiscardPlayer(p204)
+
+-- DiscardPlayer clears session profile without calling DataStore save or stamping LastLogoutTime
+local p203 = { UserId = 203, Name = "AbortedJoinUser" }
+local d203 = DsPlayerDataService.LoadPlayer(p203)
+Runner.assertEq(d203.Money, 1500, "Loads User_203 Money")
+d203.Money = 999
+local writesBeforeDiscard = dsWriteCalls
+DsPlayerDataService.DiscardPlayer(p203)
+Runner.assertEq(dsWriteCalls, writesBeforeDiscard, "DiscardPlayer does not call DataStore save")
+Runner.assertEq(DsPlayerDataService.GetData(p203), nil, "DiscardPlayer clears active session profile")
+Runner.assertEq(dsStorage.User_203.Money, 1500, "DiscardPlayer preserves existing DataStore Money")
+Runner.assertEq(dsStorage.User_203.LastLogoutTime, 12345, "DiscardPlayer does not stamp LastLogoutTime")
 
 -- Nil player guards
 PlayerDataService.NotifyPlayer(nil :: any, "Should ignore")
@@ -478,6 +522,33 @@ Runner.assertEq(TrainingService.ClaimTapBonus(trainPlr, clearPendingSpawn.id).ok
 
 TrainingService.SetTimeProvider(nil)
 TrainingService.SetBonusEmitter(nil)
+
+-- TrainingService applies timed 2x XP boost on both TrainRep and ClaimTapBonus
+TrainingService.ClearPlayer(trainPlr)
+trainData.OwnedBar = 3 -- 4 XP/rep
+trainData.Level = 1
+trainData.Xp = 0
+trainData.EquippedTrail = "StarterTrail"
+trainData.ActiveBoosts = {
+	LuckMult = 1,
+	LuckExpiresAt = 0,
+	MoneyMult = 1,
+	MoneyExpiresAt = 0,
+	XpMult = 2,
+	XpExpiresAt = os.time() + 120,
+}
+TrainingService.SetTrainingState(trainPlr, true)
+local boostRepRes = TrainingService.TrainRep(trainPlr)
+Runner.assertEq(boostRepRes.ok, true, "TrainRep with 2x XP boost succeeds")
+Runner.assertEq(boostRepRes.xpGained, 8, "TrainRep applies 2x XP boost (4 * 2 = 8)")
+local boostBonusSpawn = TrainingService.SpawnTapBonusForPlayer(trainPlr)
+Runner.assertEq(boostBonusSpawn.ok, true, "Spawns bonus with 2x XP active")
+local boostBonusClaim = TrainingService.ClaimTapBonus(trainPlr, boostBonusSpawn.id)
+Runner.assertEq(boostBonusClaim.ok, true, "ClaimTapBonus with 2x XP boost succeeds")
+Runner.assertEq(boostBonusClaim.xpGained, 8, "ClaimTapBonus applies 2x XP boost (4 * 2 = 8)")
+trainData.ActiveBoosts.XpMult = 1
+trainData.ActiveBoosts.XpExpiresAt = 0
+TrainingService.ClearPlayer(trainPlr)
 
 PlayerDataService.UnloadPlayer(trainPlr)
 Runner.assertEq(ShopService.UpgradeStand(trainPlr).ok, false, "UpgradeStand rejects unloaded player")

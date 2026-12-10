@@ -231,6 +231,25 @@ Runner.assertTrue(sellData.PetInventory["pet-placed"] ~= nil, "SellAllBackpack k
 Runner.assertEq(sellData.PetInventory["pet-bag-1"], nil, "SellAllBackpack removes bag pet 1")
 Runner.assertEq(sellData.PetInventory["pet-bag-2"], nil, "SellAllBackpack removes bag pet 2")
 Runner.assertEq(PlotService.SellAllBackpack(sellPlr).ok, false, "SellAllBackpack rejects when only placed pets remain")
+
+-- SellAllBackpack with active 2x Money boost
+sellData.PetInventory["pet-bag-3"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 2 }
+sellData.PetInventory["pet-bag-4"] = { petId = "Bear", name = "Bear", rarity = "Rare", mutation = "Gold", finalIncome = 5 }
+sellData.ActiveBoosts = {
+	LuckMult = 1,
+	LuckExpiresAt = 0,
+	MoneyMult = 2,
+	MoneyExpiresAt = os.time() + 120,
+	XpMult = 1,
+	XpExpiresAt = 0,
+}
+local sellBoostAllStart = sellData.Money
+local sellAllBoostRes = PlotService.SellAllBackpack(sellPlr)
+Runner.assertEq(sellAllBoostRes.ok, true, "SellAllBackpack succeeds with active 2x Money boost")
+Runner.assertEq(sellAllBoostRes.count, 2, "SellAllBackpack sells 2 pets with 2x Money boost")
+Runner.assertEq(sellAllBoostRes.earned, 280, "SellAllBackpack applies 2x Money boost (40*2 + 100*2 = 280)")
+Runner.assertEq(sellData.Money, sellBoostAllStart + 280, "SellAllBackpack credits 2x Money boost")
+
 PlayerDataService.UnloadPlayer(sellPlr)
 
 -- Plot full & release
@@ -1030,6 +1049,39 @@ end
 RollService.SetOnRollFinished(nil)
 PlayerDataService.UnloadPlayer(rollStatsPlr)
 
+-- RollService luckRolls cap at 250 (e.g. GamepassLuckMult=10 * 2x Luck * 50x LuckyThrow = 1000 -> capped at 250)
+local PetRollMod = req(sharedFolder.PetRoll)
+local origRollForDistance = PetRollMod.RollForDistance
+local capturedLuckRolls = 0
+PetRollMod.RollForDistance = function(dist: number, luckRolls: number, rngArg: any, recentArg: any)
+	capturedLuckRolls = luckRolls
+	return origRollForDistance(dist, luckRolls, rngArg, recentArg)
+end
+local capPlr = {
+	UserId = 1205,
+	Name = "CapTester",
+	GetAttribute = function(_, attr: string)
+		if attr == "GamepassLuckMult" then return 10 end
+		return nil
+	end,
+}
+local capData = PlayerDataService.LoadPlayer(capPlr)
+capData.ActiveBoosts = {
+	LuckMult = 2,
+	LuckExpiresAt = os.time() + 120,
+	MoneyMult = 1,
+	MoneyExpiresAt = 0,
+	XpMult = 1,
+	XpExpiresAt = 0,
+}
+capData.LuckyThrows = { x10 = 0, x50 = 1 }
+local capRollRes = RollService.StartRoll(capPlr, 0.5)
+PetRollMod.RollForDistance = origRollForDistance
+Runner.assertEq(capRollRes.ok, true, "StartRoll succeeds with high combined luck")
+Runner.assertEq(capturedLuckRolls, 250, "RollService caps luckRolls at 250")
+RollService.ClearPlayer(capPlr)
+PlayerDataService.UnloadPlayer(capPlr)
+
 -- Task 4: PlotService ComputeBasePlotIncomePerSec, ComputePlotIncomePerSec, SellPet boost, ApplyOfflineEarnings, PlotOwnerBillboard
 local boostPlotPlr = {
 	UserId = 1202,
@@ -1136,9 +1188,12 @@ Runner.assertEq(offGp.amount, 2000, "ApplyOfflineEarnings multiplies base income
 Runner.assertEq(gpData.Money, gpMoneyBefore + 2000, "ApplyOfflineEarnings credits gamepass-boosted Money")
 standPDS.UnloadPlayer(gpPlotPlr)
 
--- ReleasePlot disables PlotOwnerBillboard
+-- ReleasePlot disables PlotOwnerBillboard and clears text/image
 standPlotSvc.ReleasePlot(boostPlotPlr)
 Runner.assertEq(standPlot1._ownerBillboard.Enabled, false, "ReleasePlot disables PlotOwnerBillboard")
+Runner.assertEq(standPlot1._ownerNameLbl.Text, "", "ReleasePlot clears PlotOwnerBillboard OwnerName")
+Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$0/s", "ReleasePlot resets PlotOwnerBillboard PlotIncome to $0/s")
+Runner.assertEq(standPlot1._avatarImage.Image, "", "ReleasePlot clears PlotOwnerBillboard AvatarImage")
 standPDS.UnloadPlayer(boostPlotPlr)
 
 print("ALL ROLL AND PLOT TESTS PASSED")

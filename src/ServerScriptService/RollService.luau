@@ -14,13 +14,13 @@ local RollService = {}
 local playerData: any = nil
 local activeRolls: { [number]: { rollId: string, petRecord: any, timeoutThread: thread? } } = {}
 local rng = Random.new()
-local onRollFinished: ((Player, any) -> ())? = nil
+local onRollFinished: ((Player, any, boolean) -> ())? = nil
 
 function RollService.Init(dataService: any)
 	playerData = dataService
 end
 
-function RollService.SetOnRollFinished(fn: ((Player, any) -> ())?)
+function RollService.SetOnRollFinished(fn: ((Player, any, boolean) -> ())?)
 	onRollFinished = fn
 end
 
@@ -48,13 +48,14 @@ local function finalizeRoll(player: Player, rollId: string)
 	data.DiscoveredPets[pet.petId] = true
 	data.TotalEggsRolled = (data.TotalEggsRolled or 0) + 1
 	local oneIn = pet.oneIn or 1
-	if oneIn > (data.BestLuckOneIn or 0) then
+	local isNewBestLuck = oneIn > (data.BestLuckOneIn or 0)
+	if isNewBestLuck then
 		data.BestLuckOneIn = oneIn
 		data.BestLuckPetName = pet.name or ""
 	end
 	playerData.SyncPlayer(player)
 	if onRollFinished then
-		task.spawn(onRollFinished, player, pet)
+		task.spawn(onRollFinished, player, pet, isNewBestLuck)
 	end
 	return pet
 end
@@ -174,6 +175,10 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	rollEntry.timeoutThread = task.delay(duration + 3.5, function()
 		finalizeRoll(player, rollId)
 	end)
+
+	if luckyThrowTier ~= nil then
+		playerData.SyncPlayer(player)
+	end
 
 	return {
 		ok = true,

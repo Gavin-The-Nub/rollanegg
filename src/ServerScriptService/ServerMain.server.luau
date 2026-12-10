@@ -143,7 +143,11 @@ bindRF("Training_TapBonus", function(player, bonusId)
 end, 0.05)
 
 bindRF("Roll_Start", function(player, meterOrEgg, reqPower)
-	return RollService.StartRoll(player, meterOrEgg, reqPower)
+	local res = RollService.StartRoll(player, meterOrEgg, reqPower)
+	if res and res.ok and res.luckyThrowTier ~= nil then
+		syncRewards(player)
+	end
+	return res
 end)
 
 bindRF("Roll_Finish", function(player, rollId)
@@ -246,8 +250,10 @@ bindRF("Rewards_ClaimDaily", function(player)
 	return res
 end)
 
-RollService.SetOnRollFinished(function(player: Player, _pet: any)
-	task.spawn(LeaderboardService.UpdatePlayerScores, player, false)
+RollService.SetOnRollFinished(function(player: Player, _pet: any, isNewBestLuck: boolean)
+	if isNewBestLuck == true then
+		task.spawn(LeaderboardService.UpdatePlayerScores, player, true)
+	end
 	syncRewards(player)
 end)
 
@@ -296,7 +302,7 @@ local activeBoostMaskByUser: { [number]: number } = {}
 local function onPlayerAdded(player: Player)
 	PlayerDataService.LoadPlayer(player)
 	if not player:IsDescendantOf(game) then
-		PlayerDataService.UnloadPlayer(player)
+		PlayerDataService.DiscardPlayer(player)
 		return
 	end
 	if typeof((player :: any).GetAttribute) == "function" and player:GetAttribute("DataLoadFailed") == true then
@@ -342,6 +348,7 @@ Players.PlayerRemoving:Connect(function(player)
 	RewardService.ClearPlayer(player)
 	PlotService.ReleasePlot(player)
 	task.spawn(LeaderboardService.UpdatePlayerScores, player, true)
+	LeaderboardService.ClearPlayer(player)
 	PlayerDataService.UnloadPlayer(player)
 end)
 
@@ -377,7 +384,7 @@ task.spawn(function()
 					+ (if (ab.XpExpiresAt or 0) > nowEpoch then 4 else 0)
 				local prevMask = activeBoostMaskByUser[p.UserId]
 				if prevMask ~= nil and bit32.band(prevMask, bit32.bnot(mask)) ~= 0 then
-					PlotService.RefreshPlayer(p)
+					PlotService.RefreshOwnerBillboard(p)
 					syncRewards(p)
 				end
 				activeBoostMaskByUser[p.UserId] = mask

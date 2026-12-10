@@ -296,6 +296,23 @@ local function refreshOwnerBillboard(plotModel: Instance, player: Player?, data:
 	end
 	if not player then
 		bb.Enabled = false
+		if typeof(bb.FindFirstChild) == "function" then
+			local avatarFrame = bb:FindFirstChild("AvatarFrame")
+			local avatarImg = if avatarFrame and typeof((avatarFrame :: any).FindFirstChild) == "function"
+				then avatarFrame:FindFirstChild("AvatarImage")
+				else nil
+			if avatarImg then
+				(avatarImg :: any).Image = ""
+			end
+			local ownerName = bb:FindFirstChild("OwnerName")
+			if ownerName then
+				(ownerName :: any).Text = ""
+			end
+			local plotIncome = bb:FindFirstChild("PlotIncome")
+			if plotIncome then
+				(plotIncome :: any).Text = "$0/s"
+			end
+		end
 		return
 	end
 	bb.Enabled = true
@@ -685,6 +702,22 @@ function PlotService.ApplyOfflineEarnings(player: Player, nowEpoch: number?): { 
 	end
 	data.Money = (data.Money or 0) + earned
 	return { amount = earned, seconds = elapsed }
+end
+
+function PlotService.RefreshOwnerBillboard(player: Player)
+	if not player then
+		return
+	end
+	local plotModel, data = getPlayerPlotModel(player)
+	if not plotModel or not data then
+		return
+	end
+	local perSec = PlotService.ComputePlotIncomePerSec(player, data)
+	refreshOwnerBillboard(plotModel, player, data, perSec)
+	local plotIdx = playerPlots[player.UserId]
+	if plotIdx then
+		lastDisplayedIncome[plotIdx] = perSec
+	end
 end
 
 function PlotService.RefreshPlayer(player: Player)

@@ -19,6 +19,7 @@ local ClientState = {
 	HotbarVisible = true,
 	DiscoveredPets = {} :: { [string]: boolean },
 	RewardState = nil :: any,
+	ServerOffset = 0,
 	Listeners = {} :: { (any) -> () },
 	RewardListeners = {} :: { (any) -> () },
 	NotifyListeners = {} :: { (string, Color3?) -> () },
@@ -51,9 +52,16 @@ end
 
 function ClientState.UpdateRewards(state: any)
 	ClientState.RewardState = state
+	if typeof(state) == "table" and typeof(state.serverNow) == "number" then
+		ClientState.ServerOffset = state.serverNow - os.time()
+	end
 	for _, fn in ipairs(ClientState.RewardListeners) do
 		task.spawn(fn, state)
 	end
+end
+
+function ClientState.GetServerNow(): number
+	return os.time() + ClientState.ServerOffset
 end
 
 function ClientState.OnRewardsChanged(fn: (any) -> ())

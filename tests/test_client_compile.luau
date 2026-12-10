@@ -157,13 +157,14 @@ ClientState.Update({
 Runner.assertTrue(ClientState.DiscoveredPets["Forest_Snail"] == true, "DiscoveredPets tracks seen petId")
 Runner.assertTrue(ClientState.DiscoveredPets["Summit_Chick"] == true, "DiscoveredPets merges newData.DiscoveredPets")
 
--- 5b. Test ClientState.UpdateRewards / OnRewardsChanged
+-- 5b. Test ClientState.UpdateRewards / OnRewardsChanged / GetServerNow
 local receivedRewards: { any } = {}
 ClientState.OnRewardsChanged(function(state: any)
 	table.insert(receivedRewards, state)
 end)
+local localBeforeUpdate = os.time()
 ClientState.UpdateRewards({
-	serverNow = 1000,
+	serverNow = localBeforeUpdate + 3600,
 	claimableCount = 2,
 	dailyReady = true,
 })
@@ -171,6 +172,8 @@ task.wait()
 Runner.assertEq(#receivedRewards, 1, "OnRewardsChanged listener fired on UpdateRewards")
 Runner.assertEq(ClientState.RewardState.claimableCount, 2, "ClientState.RewardState updated")
 Runner.assertEq(receivedRewards[1].dailyReady, true, "OnRewardsChanged listener received reward state")
+Runner.assertTrue(math.abs(ClientState.ServerOffset - 3600) <= 2, "UpdateRewards tracks server clock offset")
+Runner.assertTrue(math.abs(ClientState.GetServerNow() - (os.time() + 3600)) <= 2, "GetServerNow applies server clock offset")
 
 -- 6. Static checks for on-plot training, owner-only plot visibility, and streamlined trail-only shop
 local trainingSrc = fs.readFile(CLIENT_DIR .. "/TrainingController.luau")
@@ -194,6 +197,18 @@ Runner.assertTrue(string.find(plotSrc, "TrainPrompt", 1, true) == nil, "PlotCont
 
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
+Runner.assertTrue(string.find(hudSrc, "GetServerNow", 1, true) ~= nil, "HUDController must use ClientState.GetServerNow()")
+
+local sellSrc = fs.readFile(CLIENT_DIR .. "/SellController.luau")
+Runner.assertTrue(string.find(sellSrc, "Boosts", 1, true) ~= nil, "SellController must reference Boosts")
+Runner.assertTrue(string.find(sellSrc, "GetServerNow", 1, true) ~= nil, "SellController must use ClientState.GetServerNow()")
+
+local rewardsSrc = fs.readFile(CLIENT_DIR .. "/RewardsController.luau")
+Runner.assertTrue(string.find(rewardsSrc, "RollAnEggClaimTopbar", 1, true) ~= nil, "RewardsController must target RollAnEggClaimTopbar")
+Runner.assertTrue(string.find(rewardsSrc, "IgnoreGuiInset", 1, true) ~= nil, "RewardsController must configure IgnoreGuiInset")
+Runner.assertTrue(string.find(rewardsSrc, "sawWelcomeNotify", 1, true) ~= nil, "RewardsController must track sawWelcomeNotify")
+Runner.assertTrue(string.find(rewardsSrc, "sawDataWarnNotify", 1, true) ~= nil, "RewardsController must track sawDataWarnNotify")
+Runner.assertTrue(string.find(rewardsSrc, "BounceDisabled", 1, true) ~= nil, "RewardsController must guard hover bounce with BounceDisabled")
 
 local rollSrc = fs.readFile(CLIENT_DIR .. "/RollController.luau")
 Runner.assertTrue(string.find(rollSrc, "ThrowAnimMath", 1, true) ~= nil, "RollController must reference ThrowAnimMath")

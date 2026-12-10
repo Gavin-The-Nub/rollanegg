@@ -208,6 +208,14 @@ function PlayerDataService.SavePlayer(player: Player): boolean
 	return ok
 end
 
+function PlayerDataService.DiscardPlayer(player: Player)
+	if not player then
+		return
+	end
+	profiles[player.UserId] = nil
+	loadSucceeded[player.UserId] = nil
+end
+
 function PlayerDataService.UnloadPlayer(player: Player)
 	if not player then
 		return

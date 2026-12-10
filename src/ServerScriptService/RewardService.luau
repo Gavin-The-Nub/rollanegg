@@ -100,6 +100,11 @@ local function applyLuckyThrows(data: any, ltSpec: any)
 	data.LuckyThrows[key] = (data.LuckyThrows[key] or 0) + ltSpec.Count
 end
 
+local function formatLuckyThrowsSummary(ltSpec: any): string
+	local count = ltSpec.Count
+	return ("%d Lucky Throw%s (%s)"):format(count, if count == 1 then "" else "s", ltSpec.Tier)
+end
+
 local function computeNextDailyDay(dailyState: any, now: number): number
 	local lastClaim = dailyState.LastClaimTime or 0
 	local streak = dailyState.StreakDay or 0
@@ -220,7 +225,7 @@ function RewardService.ClaimFreeGift(player: Player, slotIndex: any)
 	end
 	if giftCfg.LuckyThrows then
 		applyLuckyThrows(data, giftCfg.LuckyThrows)
-		table.insert(parts, ("%d Lucky Throw (%s)"):format(giftCfg.LuckyThrows.Count, giftCfg.LuckyThrows.Tier))
+		table.insert(parts, formatLuckyThrowsSummary(giftCfg.LuckyThrows))
 	end
 
 	playerData.SyncPlayer(player)
@@ -268,7 +273,7 @@ function RewardService.ClaimDailyReward(player: Player)
 	end
 	if dayCfg.LuckyThrows then
 		applyLuckyThrows(data, dayCfg.LuckyThrows)
-		table.insert(parts, ("%d Lucky Throws (%s)"):format(dayCfg.LuckyThrows.Count, dayCfg.LuckyThrows.Tier))
+		table.insert(parts, formatLuckyThrowsSummary(dayCfg.LuckyThrows))
 	end
 
 	playerData.SyncPlayer(player)

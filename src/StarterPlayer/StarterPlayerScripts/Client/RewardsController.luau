@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
@@ -249,32 +250,37 @@ local function formatDailyLabel(cfg: any, cashAmount: number?): string
 	return cfg.Label
 end
 
-function RewardsController.Init(rootGui: ScreenGui)
-	local serverOffset = 0
-	local function getServerNow(): number
-		return os.time() + serverOffset
+function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui?)
+	local claimTopbar = optionalTopbarGui
+	if not claimTopbar then
+		claimTopbar = Instance.new("ScreenGui")
+		claimTopbar.Name = "RollAnEggClaimTopbar"
+		claimTopbar.IgnoreGuiInset = true
+		claimTopbar.ResetOnSpawn = false
+		claimTopbar.DisplayOrder = rootGui.DisplayOrder
+		claimTopbar.Parent = rootGui.Parent or Players.LocalPlayer:WaitForChild("PlayerGui")
 	end
 
-	-- HUD root respecting ClientState.OnHudVisibilityChanged
+	-- HUD root respecting ClientState.OnHudVisibilityChanged (mounted in topbar ScreenGui)
 	local rewardsHudRoot = Instance.new("Frame")
 	rewardsHudRoot.Name = "RewardsHUDRoot"
 	rewardsHudRoot.Size = UDim2.fromScale(1, 1)
 	rewardsHudRoot.BackgroundTransparency = 1
 	rewardsHudRoot.Visible = ClientState.HudVisible
-	rewardsHudRoot.Parent = rootGui
+	rewardsHudRoot.Parent = claimTopbar
 
 	ClientState.OnHudVisibilityChanged(function(visible: boolean)
 		rewardsHudRoot.Visible = visible
 	end)
 
 	-- =========================================================================
-	-- 1. TOP-LEFT CLAIM! PILL BUTTON + ACTIVE BOOST STRIP
+	-- 1. TOPBAR CLAIM! PILL BUTTON + ACTIVE BOOST STRIP
 	-- =========================================================================
 	local claimBtn = UIStyle.GlossButton({
 		Parent = rewardsHudRoot,
 		Text = "",
-		Size = UDim2.fromOffset(132, 46),
-		Position = UDim2.fromOffset(16, 12),
+		Size = UDim2.fromOffset(132, 44),
+		Position = UDim2.fromOffset(172, 10),
 		TopColor = UIStyle.Colors.GreenA,
 		BottomColor = UIStyle.Colors.GreenB,
 		Corner = 14,
@@ -329,7 +335,7 @@ function RewardsController.Init(rootGui: ScreenGui)
 	local boostStrip = Instance.new("Frame")
 	boostStrip.Name = "ActiveBoostStrip"
 	boostStrip.Size = UDim2.fromOffset(720, 26)
-	boostStrip.Position = UDim2.fromOffset(16, 64)
+	boostStrip.Position = UDim2.fromOffset(316, 19)
 	boostStrip.BackgroundTransparency = 1
 	boostStrip.Parent = rewardsHudRoot
 
@@ -471,10 +477,10 @@ function RewardsController.Init(rootGui: ScreenGui)
 		cardBtn.BackgroundColor3 = Color3.new(1, 1, 1)
 		cardBtn.ZIndex = 42
 		cardBtn.Parent = giftGridContainer
+		cardBtn:SetAttribute("BounceDisabled", true)
 		UIStyle.Corner(cardBtn, 12)
 		local cardStroke = UIStyle.Stroke(cardBtn, 2.8, UIStyle.Colors.StrokeDark)
 		local cardGrad = UIStyle.Gradient(cardBtn, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
-		UIStyle.AddBounce(cardBtn, 1.04, 0.96)
 
 		addSunburstRays(cardBtn, Color3.fromRGB(255, 245, 190), 42)
 		buildRewardIcon(cardBtn, giftCfg.IconType, giftCfg.Label, 43)
@@ -523,6 +529,9 @@ function RewardsController.Init(rootGui: ScreenGui)
 			statusLbl = statusLbl,
 			ready = false,
 		}
+		UIStyle.AddBounce(cardBtn, 1.04, 0.96, function()
+			return ref.ready
+		end)
 		table.insert(giftCards, ref)
 
 		cardBtn.MouseButton1Click:Connect(function()
@@ -665,9 +674,9 @@ function RewardsController.Init(rootGui: ScreenGui)
 		local descLbl = UIStyle.Text({
 			Parent = card,
 			Text = dayCfg.Label,
-			Size = UDim2.new(0.92, 0, 0.34, 0),
-			Position = UDim2.fromScale(0.5, 0.74),
-			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = if dayCfg.Day == 7 then UDim2.new(1, -8, 0, 56) else UDim2.new(0.92, 0, 0.34, 0),
+			Position = if dayCfg.Day == 7 then UDim2.fromOffset(4, 124) else UDim2.fromScale(0.5, 0.74),
+			AnchorPoint = if dayCfg.Day == 7 then Vector2.zero else Vector2.new(0.5, 0.5),
 			StrokeThickness = 1.6,
 			ZIndex = 45,
 		})
@@ -720,6 +729,7 @@ function RewardsController.Init(rootGui: ScreenGui)
 		ZIndex = 43,
 	})
 	dailyClaimBtn.Name = "DailyClaimButton"
+	dailyClaimBtn:SetAttribute("BounceDisabled", true)
 	local dailyClaimGrad = dailyClaimBtn:FindFirstChildOfClass("UIGradient") :: UIGradient
 
 	local dailyFooterLbl = UIStyle.Text({
@@ -768,7 +778,7 @@ function RewardsController.Init(rootGui: ScreenGui)
 	-- =========================================================================
 	local function refreshUI()
 		local state = ClientState.RewardState
-		local now = getServerNow()
+		local now = ClientState.GetServerNow()
 
 		if typeof(state) ~= "table" then
 			claimBadge.Visible = false
@@ -803,6 +813,13 @@ function RewardsController.Init(rootGui: ScreenGui)
 				else (if gs and typeof(gs.remainingSeconds) == "number" then math.max(0, gs.remainingSeconds) else 0)
 
 			ref.ready = isReady
+			ref.button:SetAttribute("BounceDisabled", not isReady)
+			if not isReady then
+				local sc = ref.button:FindFirstChildOfClass("UIScale")
+				if sc then
+					sc.Scale = 1
+				end
+			end
 			ref.label.Text = formatGiftLabel(ref.cfg, gs)
 
 			if isReady then
@@ -847,7 +864,9 @@ function RewardsController.Init(rootGui: ScreenGui)
 		giftsNavBadgeLbl.Text = tostring(liveReadyGifts)
 
 		-- Active boosts & lucky throws strip
-		local ab = state.activeBoosts
+		local ab = (if typeof(ClientState.Data) == "table" and typeof(ClientState.Data.ActiveBoosts) == "table"
+			then ClientState.Data.ActiveBoosts
+			else nil) or state.activeBoosts
 		if typeof(ab) == "table" then
 			local luckRem = (ab.LuckExpiresAt or 0) - now
 			local luckMult = ab.LuckMult or 1
@@ -881,7 +900,9 @@ function RewardsController.Init(rootGui: ScreenGui)
 			xpPill.Visible = false
 		end
 
-		local lt = state.luckyThrows
+		local lt = (if typeof(ClientState.Data) == "table" and typeof(ClientState.Data.LuckyThrows) == "table"
+			then ClientState.Data.LuckyThrows
+			else nil) or state.luckyThrows
 		if typeof(lt) == "table" then
 			local c10 = math.max(0, math.floor(lt.x10 or 0))
 			local c50 = math.max(0, math.floor(lt.x50 or 0))
@@ -927,6 +948,13 @@ function RewardsController.Init(rootGui: ScreenGui)
 			end
 		end
 
+		dailyClaimBtn:SetAttribute("BounceDisabled", not liveDailyReady)
+		if not liveDailyReady then
+			local sc = dailyClaimBtn:FindFirstChildOfClass("UIScale")
+			if sc then
+				sc.Scale = 1
+			end
+		end
 		if liveDailyReady then
 			dailyClaimBtn.Text = "CLAIM!"
 			dailyClaimGrad.Color = ColorSequence.new(UIStyle.Colors.GreenA, UIStyle.Colors.GreenB)
@@ -964,13 +992,52 @@ function RewardsController.Init(rootGui: ScreenGui)
 		refreshUI()
 	end)
 
-	ClientState.OnRewardsChanged(function(state: any)
-		if typeof(state) == "table" and typeof(state.serverNow) == "number" then
-			serverOffset = state.serverNow - os.time()
+	local sawWelcomeNotify = false
+	local sawDataWarnNotify = false
+	local checkedJoinToasts = false
+	local notifyRemote = Remotes:WaitForChild("Notify") :: RemoteEvent
+	notifyRemote.OnClientEvent:Connect(function(msg: any)
+		if typeof(msg) == "string" then
+			if string.find(msg, "Welcome back!", 1, true) then
+				sawWelcomeNotify = true
+			elseif string.find(msg, "Could not load saved data", 1, true) then
+				sawDataWarnNotify = true
+			end
 		end
+	end)
+
+	local function maybeShowJoinToasts(state: any)
+		if checkedJoinToasts or typeof(state) ~= "table" then
+			return
+		end
+		checkedJoinToasts = true
+		local localPlr = Players.LocalPlayer
+		if not sawDataWarnNotify and localPlr and localPlr:GetAttribute("DataLoadFailed") == true then
+			sawDataWarnNotify = true
+			ClientState.Notify(
+				"Warning: Could not load saved data! Progress this session will not overwrite your save.",
+				Color3.fromRGB(255, 195, 70)
+			)
+		end
+		if not sawWelcomeNotify and typeof(state.offlineEarned) == "table" and (state.offlineEarned.amount or 0) > 0 then
+			sawWelcomeNotify = true
+			ClientState.Notify(
+				("Welcome back! Your plot earned $%s while away!"):format(NumberFormat.Format(state.offlineEarned.amount)),
+				Color3.fromRGB(120, 245, 130)
+			)
+		end
+	end
+
+	ClientState.OnRewardsChanged(function(state: any)
+		maybeShowJoinToasts(state)
 		refreshUI()
 	end)
 
+	ClientState.OnChanged(function()
+		refreshUI()
+	end)
+
+	maybeShowJoinToasts(ClientState.RewardState)
 	refreshUI()
 
 	task.spawn(function()

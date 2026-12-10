@@ -96,7 +96,7 @@ function UIStyle.Text(props: {
 	return lbl
 end
 
-function UIStyle.AddBounce(btn: GuiButton, hoverScale: number?, pressScale: number?)
+function UIStyle.AddBounce(btn: GuiButton, hoverScale: number?, pressScale: number?, isEnabledFn: (() -> boolean)?)
 	local sc = btn:FindFirstChildOfClass("UIScale")
 	if not sc then
 		sc = Instance.new("UIScale")
@@ -105,17 +105,32 @@ function UIStyle.AddBounce(btn: GuiButton, hoverScale: number?, pressScale: numb
 	local hScale = hoverScale or 1.08
 	local pScale = pressScale or 0.92
 	local tweenFast = TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local function canBounce(): boolean
+		if btn:GetAttribute("BounceDisabled") == true then
+			return false
+		end
+		if isEnabledFn and not isEnabledFn() then
+			return false
+		end
+		return true
+	end
 	btn.MouseEnter:Connect(function()
+		if not canBounce() then
+			return
+		end
 		TweenService:Create(sc, tweenFast, { Scale = hScale }):Play()
 	end)
 	btn.MouseLeave:Connect(function()
 		TweenService:Create(sc, tweenFast, { Scale = 1.0 }):Play()
 	end)
 	btn.MouseButton1Down:Connect(function()
+		if not canBounce() then
+			return
+		end
 		TweenService:Create(sc, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = pScale }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
-		TweenService:Create(sc, tweenFast, { Scale = hScale }):Play()
+		TweenService:Create(sc, tweenFast, { Scale = if canBounce() then hScale else 1.0 }):Play()
 	end)
 end
 

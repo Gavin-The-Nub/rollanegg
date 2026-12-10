@@ -416,9 +416,9 @@ def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
 def build_leaderboards_model() -> ET.Element:
     leaderboards, _ = make_item("Model", "Leaderboards")
     board_specs = (
-        ("Leaderboard_TopMoney", "TOP MONEY", -52.0, (60, 205, 95)),
-        ("Leaderboard_LuckiestRoll", "LUCKIEST ROLL", -30.0, (175, 85, 255)),
-        ("Leaderboard_MostEggs", "MOST EGGS ROLLED", -8.0, (255, 165, 40)),
+        ("Leaderboard_TopMoney", "TOP MONEY", -46.0, (60, 205, 95)),
+        ("Leaderboard_LuckiestRoll", "LUCKIEST ROLL", -24.0, (175, 85, 255)),
+        ("Leaderboard_MostEggs", "MOST EGGS ROLLED", -2.0, (255, 165, 40)),
     )
     top_rank_colors = {
         1: (255, 215, 55),
@@ -428,9 +428,9 @@ def build_leaderboards_model() -> ET.Element:
 
     for model_name, title, bz, accent_col in board_specs:
         bm, _ = make_item("Model", model_name)
-        bm.append(make_part("FrameBack", (1.0, 15.2, 19.2), (119.0, 1459.0, bz), (24, 26, 34)))
-        bm.append(make_part("AccentTrim", (0.4, 15.6, 19.6), (119.2, 1459.0, bz), accent_col, material=288))
-        screen = make_part("BoardScreen", (1.0, 14.0, 18.0), (118.2, 1459.0, bz), (30, 34, 46))
+        bm.append(make_part("FrameBack", (1.0, 14.4, 19.2), (119.5, 1457.6, bz), (24, 26, 34)))
+        bm.append(make_part("AccentTrim", (0.4, 14.6, 19.6), (119.7, 1457.6, bz), accent_col, material=288))
+        screen = make_part("BoardScreen", (1.0, 13.6, 18.0), (118.5, 1457.6, bz), (30, 34, 46))
 
         gui, gprops = make_item("SurfaceGui", "BoardGui")
         add_token(gprops, "Face", 3)  # Enum.NormalId.Left -> -X into Summit Plaza

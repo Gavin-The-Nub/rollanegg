@@ -30,6 +30,7 @@ local playerData: any = nil
 local stores: { [string]: any } = {}
 local nameCache: { [number]: string } = {}
 local lastWriteAt: { [number]: number } = {}
+local lastWrittenScores: { [number]: { [string]: number } } = {}
 
 local okDs, dss = pcall(function()
 	return game:GetService("DataStoreService")
@@ -89,6 +90,15 @@ function LeaderboardService.Init(dataService: any)
 	playerData = dataService
 end
 
+function LeaderboardService.ClearPlayer(player: Player)
+	if not player or not player.UserId then
+		return
+	end
+	local uid = player.UserId
+	lastWriteAt[uid] = nil
+	lastWrittenScores[uid] = nil
+end
+
 function LeaderboardService.FormatValue(boardKey: string, value: number): string
 	if boardKey == "TopMoney" then
 		return "$" .. NumberFormat.Format(value)
@@ -115,10 +125,10 @@ function LeaderboardService.UpdatePlayerScores(player: Player, force: boolean?)
 	if not force and lastWriteAt[uid] ~= nil and (now - lastWriteAt[uid]) < WRITE_DEBOUNCE_SECONDS then
 		return
 	end
-	lastWriteAt[uid] = now
 
-	-- Snapshot all board scores before yielding on SetAsync so UnloadPlayer cannot race pending writes.
-	local pendingWrites: { { store: any, score: number } } = {}
+	-- Snapshot only changed board scores before yielding on SetAsync so UnloadPlayer/ClearPlayer cannot race pending writes.
+	local written = lastWrittenScores[uid]
+	local pendingWrites: { { key: string, store: any, score: number, prevScore: number? } } = {}
 	for _, board in ipairs(BOARDS) do
 		local store = stores[board.Key]
 		if store then
@@ -126,17 +136,36 @@ function LeaderboardService.UpdatePlayerScores(player: Player, force: boolean?)
 			if typeof(rawVal) == "number" and rawVal == rawVal and math.abs(rawVal) ~= math.huge then
 				local score = math.min(math.max(0, math.floor(rawVal)), MAX_SAFE_SCORE)
 				if not (board.SkipZero and score <= 0) then
-					table.insert(pendingWrites, { store = store, score = score })
+					local prevScore = if written then written[board.Key] else nil
+					if prevScore == nil or prevScore ~= score then
+						table.insert(pendingWrites, { key = board.Key, store = store, score = score, prevScore = prevScore })
+					end
 				end
 			end
 		end
 	end
 
+	if #pendingWrites == 0 then
+		return
+	end
+
+	lastWriteAt[uid] = now
+	if not written then
+		written = {}
+		lastWrittenScores[uid] = written
+	end
+	for _, item in ipairs(pendingWrites) do
+		written[item.key] = item.score
+	end
+
 	local key = tostring(uid)
 	for _, item in ipairs(pendingWrites) do
-		pcall(function()
+		local ok = pcall(function()
 			item.store:SetAsync(key, item.score)
 		end)
+		if not ok and lastWrittenScores[uid] == written then
+			written[item.key] = item.prevScore
+		end
 	end
 end
 

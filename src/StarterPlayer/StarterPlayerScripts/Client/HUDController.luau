@@ -711,7 +711,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 				perSec += pet.finalIncome or 0
 			end
 		end
-		local cashMult = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, os.time())
+		local cashMult = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, ClientState.GetServerNow())
 		local effectivePerSec = math.floor(perSec * cashMult + 0.5)
 		popPlotLbl.Text = "Plot Income: $" .. NumberFormat.Format(effectivePerSec) .. "/s"
 
@@ -786,6 +786,9 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 	end
 
 	ClientState.OnChanged(refresh)
+	ClientState.OnRewardsChanged(function()
+		refresh(ClientState.Data)
+	end)
 	refresh(ClientState.Data)
 end
 

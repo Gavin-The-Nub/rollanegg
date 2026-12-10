@@ -175,6 +175,7 @@ fakeNow = 1000000 + 1140
 local gift7 = RewardService.ClaimFreeGift(plr, 7)
 Runner.assertEq(gift7.ok, true, "Slot 7 succeeds at join + 1140s")
 Runner.assertEq(data.LuckyThrows.x10, 1, "Slot 7 grants 1 x10 Lucky Throw")
+Runner.assertTrue(string.find(gift7.summary, "1 Lucky Throw (x10)", 1, true) ~= nil, "Slot 7 singular Lucky Throw summary")
 
 -- Verify scaled cash reward when income > 0
 data.PetInventory["p1"] = { uid = "p1", petId = "Chicken", finalIncome = 100 }
@@ -264,6 +265,7 @@ local gift8 = RewardService.ClaimFreeGift(plr, 8) -- 2x Money for 600s + 2 x10 L
 Runner.assertEq(gift8.ok, true, "Slot 8 claim succeeds")
 Runner.assertEq(data.ActiveBoosts.MoneyExpiresAt, fakeNow + 900, "Slot 8 extends active 2x Money by 600s")
 Runner.assertEq(data.LuckyThrows.x10, x10Before + 2, "Slot 8 adds 2 x10 Lucky Throws")
+Runner.assertTrue(string.find(gift8.summary, "2 Lucky Throws (x10)", 1, true) ~= nil, "Slot 8 plural Lucky Throws summary")
 
 -- Stronger boost preserved and extended proportionally when weaker boost applied
 data.ActiveBoosts.LuckMult = 5
@@ -483,6 +485,28 @@ failNameLookupFor[404] = true
 mockStores.LB_TopMoney_v1._entries["404"] = 999999
 LeaderboardService.RefreshBoards()
 Runner.assertEq(moneyRow1:FindFirstChild("PlayerName").Text, "Player 404", "Name lookup error falls back to 'Player <uid>'")
+
+-- Per-board dirty tracking: unchanged scores do not call SetAsync; single-board change only writes that board
+local mWrites0 = mockStores.LB_TopMoney_v1.GetWriteCount()
+local lWrites0 = mockStores.LB_LuckiestRoll_v1.GetWriteCount()
+local eWrites0 = mockStores.LB_MostEggs_v1.GetWriteCount()
+LeaderboardService.UpdatePlayerScores(lbPlr, true)
+Runner.assertEq(mockStores.LB_TopMoney_v1.GetWriteCount(), mWrites0, "Unchanged TopMoney does not call SetAsync")
+Runner.assertEq(mockStores.LB_LuckiestRoll_v1.GetWriteCount(), lWrites0, "Unchanged LuckiestRoll does not call SetAsync")
+Runner.assertEq(mockStores.LB_MostEggs_v1.GetWriteCount(), eWrites0, "Unchanged MostEggs does not call SetAsync")
+
+lbData.Money = 2600
+LeaderboardService.UpdatePlayerScores(lbPlr, true)
+Runner.assertEq(mockStores.LB_TopMoney_v1.GetWriteCount(), mWrites0 + 1, "Dirty TopMoney writes once")
+Runner.assertEq(mockStores.LB_LuckiestRoll_v1.GetWriteCount(), lWrites0, "Unchanged LuckiestRoll still skipped")
+Runner.assertEq(mockStores.LB_MostEggs_v1.GetWriteCount(), eWrites0, "Unchanged MostEggs still skipped")
+
+-- ClearPlayer resets debounce & cached scores so subsequent update writes again
+LeaderboardService.ClearPlayer(lbPlr)
+LeaderboardService.UpdatePlayerScores(lbPlr, false)
+Runner.assertEq(mockStores.LB_TopMoney_v1.GetWriteCount(), mWrites0 + 2, "After ClearPlayer, TopMoney writes again without force")
+Runner.assertEq(mockStores.LB_LuckiestRoll_v1.GetWriteCount(), lWrites0 + 1, "After ClearPlayer, LuckiestRoll writes again without force")
+Runner.assertEq(mockStores.LB_MostEggs_v1.GetWriteCount(), eWrites0 + 1, "After ClearPlayer, MostEggs writes again without force")
 
 PlayerDataService.UnloadPlayer(lbPlr)
 
@@ -729,15 +753,66 @@ local okSrvTest, srvTestErr = pcall(function()
 	Runner.assertEq(claimDailyRes.ok, true, "Rewards_ClaimDaily claims day 1")
 	Runner.assertEq(#srvRemotesLog.rewardsSync, syncBeforeClaim + 2, "Rewards_ClaimDaily fires Rewards_Sync")
 
-	-- Roll_Start + Roll_Finish triggers RollService.SetOnRollFinished -> Rewards_Sync + debounced leaderboard write;
-	-- PlayerRemoving forces UpdatePlayerScores(p801, true) -> writes TotalEggsRolled = 4
+	-- Roll_Start + Roll_Finish: normal roll (isNewBestLuck == false) fires Rewards_Sync and skips leaderboard writes;
+	-- PB roll (isNewBestLuck == true) forces immediate push only for dirty boards;
+	-- PlayerRemoving forces UpdatePlayerScores(p801, true) -> writes TotalEggsRolled = 6
+	local p801Data = srvCache["src/ServerScriptService/PlayerDataService.luau"].GetData(p801)
+	p801Data.BestLuckOneIn = 1e9
+	local srvMoneyWritesBefore = srvOrderedStores.LB_TopMoney_v1.GetWriteCount()
+	local srvLuckWritesBefore = srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount()
+	local srvEggsWritesBefore = srvOrderedStores.LB_MostEggs_v1.GetWriteCount()
+
 	local syncBeforeRoll = #srvRemotesLog.rewardsSync
 	local rollStart = srvRemotes.Roll_Start.OnServerInvoke(p801, 0.5)
 	Runner.assertEq(rollStart.ok, true, "Roll_Start succeeds")
 	local rollFinish = srvRemotes.Roll_Finish.OnServerInvoke(p801, rollStart.rollId)
 	Runner.assertEq(rollFinish.ok, true, "Roll_Finish succeeds")
+	realTask.wait(0.05)
 	Runner.assertEq(#srvRemotesLog.rewardsSync, syncBeforeRoll + 1, "Roll finished fires Rewards_Sync")
-	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 3, "Immediate post-join Roll_Finish respects 5s debounce")
+	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1.GetWriteCount(), srvMoneyWritesBefore, "Normal roll does not write TopMoney")
+	Runner.assertEq(srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount(), srvLuckWritesBefore, "Normal roll does not write LuckiestRoll")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1.GetWriteCount(), srvEggsWritesBefore, "Normal roll does not write MostEggs")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 3, "MostEggs store remains at 3 after normal roll")
+
+	-- Now force a new PB (BestLuckOneIn = 0) -> pushes LuckiestRoll + MostEggs + dirty TopMoney (changed from ClaimGift/Daily),
+	-- then a second PB roll with unchanged Money skips TopMoney!
+	realTask.wait(0.25)
+	p801Data.BestLuckOneIn = 0
+	local moneyBeforePB = srvOrderedStores.LB_TopMoney_v1.GetWriteCount()
+	local luckBeforePB = srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount()
+	local eggsBeforePB = srvOrderedStores.LB_MostEggs_v1.GetWriteCount()
+	local pbStart = srvRemotes.Roll_Start.OnServerInvoke(p801, 0.5)
+	Runner.assertEq(pbStart.ok, true, "PB Roll_Start succeeds")
+	local pbFinish = srvRemotes.Roll_Finish.OnServerInvoke(p801, pbStart.rollId)
+	Runner.assertEq(pbFinish.ok, true, "PB Roll_Finish succeeds")
+	realTask.wait(0.25)
+	Runner.assertEq(srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount(), luckBeforePB + 1, "New PB roll pushes LuckiestRoll immediately")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1.GetWriteCount(), eggsBeforePB + 1, "New PB roll also pushes dirty MostEggs")
+	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1.GetWriteCount(), moneyBeforePB + 1, "New PB roll pushes dirty TopMoney once")
+
+	p801Data.BestLuckOneIn = 0
+	local moneyBeforePB2 = srvOrderedStores.LB_TopMoney_v1.GetWriteCount()
+	local luckBeforePB2 = srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount()
+	local eggsBeforePB2 = srvOrderedStores.LB_MostEggs_v1.GetWriteCount()
+	local pbStart2 = srvRemotes.Roll_Start.OnServerInvoke(p801, 0.5)
+	Runner.assertEq(pbStart2.ok, true, "Second PB Roll_Start succeeds")
+	local pbFinish2 = srvRemotes.Roll_Finish.OnServerInvoke(p801, pbStart2.rollId)
+	Runner.assertEq(pbFinish2.ok, true, "Second PB Roll_Finish succeeds")
+	realTask.wait(0.25)
+	local expectedLuckAfterPB2 = if (pbFinish2.pet.oneIn or 1) ~= (pbFinish.pet.oneIn or 1)
+		then luckBeforePB2 + 1
+		else luckBeforePB2
+	Runner.assertEq(srvOrderedStores.LB_LuckiestRoll_v1.GetWriteCount(), expectedLuckAfterPB2, "Second PB roll writes LuckiestRoll iff score changed")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1.GetWriteCount(), eggsBeforePB2 + 1, "Second PB roll pushes dirty MostEggs")
+	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1.GetWriteCount(), moneyBeforePB2, "Second PB roll skips unchanged TopMoney")
+
+	-- One more normal roll so TotalEggsRolled = 7 is pending until PlayerRemoving
+	p801Data.BestLuckOneIn = 1e9
+	local thirdStart = srvRemotes.Roll_Start.OnServerInvoke(p801, 0.5)
+	Runner.assertEq(thirdStart.ok, true, "Third Roll_Start succeeds")
+	Runner.assertEq(srvRemotes.Roll_Finish.OnServerInvoke(p801, thirdStart.rollId).ok, true, "Third Roll_Finish succeeds")
+	realTask.wait(0.05)
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 6, "Normal roll leaves MostEggs at 6 until PlayerRemoving")
 
 	-- DataLoadFailed player gets warning Notify toast and never overwrites global leaderboards
 	local p802 = makeSrvPlayer(802, "FailedLoader")
@@ -754,7 +829,7 @@ local okSrvTest, srvTestErr = pcall(function()
 	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["802"], nil, "DataLoadFailed player does not write MostEggs on join")
 
 	for _, cb in ipairs(srvPlayerRemoving) do cb(p801) end
-	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 4, "PlayerRemoving forces leaderboard write of TotalEggsRolled = 4")
+	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["801"], 7, "PlayerRemoving forces leaderboard write of TotalEggsRolled = 7")
 	for _, cb in ipairs(srvPlayerRemoving) do cb(p802) end
 	Runner.assertEq(srvOrderedStores.LB_TopMoney_v1._entries["802"], nil, "DataLoadFailed player does not write TopMoney on PlayerRemoving")
 	Runner.assertEq(srvOrderedStores.LB_MostEggs_v1._entries["802"], nil, "DataLoadFailed player does not write MostEggs on PlayerRemoving")

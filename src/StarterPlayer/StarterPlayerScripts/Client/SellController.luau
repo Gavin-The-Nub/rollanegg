@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -8,6 +9,7 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local IconImages = require(Config:WaitForChild("IconImages"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
@@ -24,9 +26,10 @@ local function getSellAllRemote(): RemoteFunction?
 	return nil
 end
 
-local function getPetSellValue(pet: any): number
+local function getPetSellValue(pet: any, cashMult: number?): number
 	local sellMult = if GameConfig.Economy and GameConfig.Economy.SellMultiplier then GameConfig.Economy.SellMultiplier else 20
-	return math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
+	local baseVal = math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
+	return math.floor(baseVal * (cashMult or 1))
 end
 
 local function notifyIfError(res: any, fallback: string): boolean
@@ -220,11 +223,12 @@ function SellController.Init(rootGui: ScreenGui): () -> ()
 			placedByUid[uid] = true
 		end
 
+		local cashMult = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, ClientState.Data, ClientState.GetServerNow())
 		local list = {}
 		local totalValue = 0
 		for uid, pet in pairs(ClientState.Data.PetInventory or {}) do
 			if not placedByUid[uid] then
-				local price = getPetSellValue(pet)
+				local price = getPetSellValue(pet, cashMult)
 				totalValue += price
 				table.insert(list, { uid = uid, pet = pet, price = price })
 			end
@@ -417,6 +421,12 @@ function SellController.Init(rootGui: ScreenGui): () -> ()
 	end)
 
 	ClientState.OnChanged(function()
+		if panel.Visible then
+			render()
+		end
+	end)
+
+	ClientState.OnRewardsChanged(function()
 		if panel.Visible then
 			render()
 		end

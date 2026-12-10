@@ -44,6 +44,35 @@ def get_cframe_y(item: ET.Element) -> float:
     return float(y_el.text)
 
 
+def get_world_bounds(node: ET.Element) -> tuple[float, float, float, float, float, float]:
+    xs, ys, zs = [], [], []
+    cf_axes = ("X", "Y", "Z", "R00", "R01", "R02", "R10", "R11", "R12", "R20", "R21", "R22")
+    for it in node.iter("Item"):
+        if it.attrib.get("class") in ("Part", "WedgePart", "MeshPart", "UnionOperation"):
+            cf_el = get_prop(it, "CFrame")
+            sz_el = get_prop(it, "size")
+            if cf_el is not None and sz_el is not None:
+                cf = [float(cf_el.find(a).text) for a in cf_axes]
+                sz = [float(sz_el.find(a).text) for a in ("X", "Y", "Z")]
+                hx, hy, hz = sz[0] * 0.5, sz[1] * 0.5, sz[2] * 0.5
+                for sx in (-hx, hx):
+                    for sy in (-hy, hy):
+                        for szz in (-hz, hz):
+                            xs.append(cf[0] + cf[3] * sx + cf[4] * sy + cf[5] * szz)
+                            ys.append(cf[1] + cf[6] * sx + cf[7] * sy + cf[8] * szz)
+                            zs.append(cf[2] + cf[9] * sx + cf[10] * sy + cf[11] * szz)
+    assert xs, f"No geometric bounds found for {get_prop(node, 'Name')}"
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+
+
+def aabb_intersects(a: tuple[float, float, float, float, float, float], b: tuple[float, float, float, float, float, float]) -> bool:
+    return (
+        a[0] < b[1] and a[1] > b[0]
+        and a[2] < b[3] and a[3] > b[2]
+        and a[4] < b[5] and a[5] > b[4]
+    )
+
+
 def verify_script(parent: ET.Element, name: str, cls: str, path: Path, label: str):
     scr = find_child(parent, name)
     assert scr is not None and scr.attrib.get("class") == cls, f"Missing {label}"
@@ -278,9 +307,27 @@ def main():
 
     leaderboards = find_child(ws, "Leaderboards")
     assert leaderboards is not None, "Workspace.Leaderboards missing"
+    wall_front_e = find_child(summit_walls, "Wall_Front_E")
+    assert wall_front_e is not None, "Wall_Front_E missing"
+    wall_front_e_bounds = get_world_bounds(wall_front_e)
+    east_grass_bounds = [
+        get_world_bounds(gt)
+        for wall in summit_walls
+        if wall.tag == "Item" and (get_prop(wall, "Name").text or "").startswith("Wall_E_")
+        for gt in wall
+        if gt.tag == "Item" and gt.attrib.get("class") == "UnionOperation"
+    ]
+    assert east_grass_bounds, "Expected Wall_E_* GrassTop geometry"
     for lb_name in ("Leaderboard_TopMoney", "Leaderboard_LuckiestRoll", "Leaderboard_MostEggs"):
         lb_model = find_child(leaderboards, lb_name)
         assert lb_model is not None, f"Workspace.Leaderboards.{lb_name} missing"
+        lb_bounds = get_world_bounds(lb_model)
+        assert lb_bounds[4] > -58.0, f"{lb_name} min_z {lb_bounds[4]:.2f} overlaps Wall_Front_E (Z <= -58.0)"
+        assert lb_bounds[5] < 14.0, f"{lb_name} max_z {lb_bounds[5]:.2f} overlaps Plot_5 (Z >= 14.0)"
+        assert lb_bounds[3] < 1465.0, f"{lb_name} max_y {lb_bounds[3]:.2f} overlaps GrassTop (Y >= 1465.0)"
+        assert not aabb_intersects(lb_bounds, wall_front_e_bounds), f"{lb_name} AABB intersects Wall_Front_E"
+        for gt_bounds in east_grass_bounds:
+            assert not aabb_intersects(lb_bounds, gt_bounds), f"{lb_name} AABB intersects Wall_E_* GrassTop"
         assert find_child(lb_model, "FrameBack") is not None, f"{lb_name}.FrameBack missing"
         assert find_child(lb_model, "AccentTrim") is not None, f"{lb_name}.AccentTrim missing"
         board_screen = find_child(lb_model, "BoardScreen")
