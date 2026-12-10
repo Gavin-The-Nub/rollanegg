@@ -114,6 +114,15 @@ bindRF("Train_Rep", function(player)
 	return TrainingService.TrainRep(player)
 end, 0)
 
+local trainingBonusEvent = Remotes:WaitForChild("Training_Bonus") :: RemoteEvent
+TrainingService.SetBonusEmitter(function(player: Player, bonusId: number, expiresAt: number)
+	trainingBonusEvent:FireClient(player, bonusId, expiresAt)
+end)
+
+bindRF("Training_TapBonus", function(player, bonusId)
+	return TrainingService.ClaimTapBonus(player, bonusId)
+end, 0.05)
+
 bindRF("Roll_Start", function(player, meterOrEgg, reqPower)
 	return RollService.StartRoll(player, meterOrEgg, reqPower)
 end)
