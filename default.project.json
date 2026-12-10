@@ -26,6 +26,9 @@
       },
       "MountainZones": {
         "$path": "build/MountainZones.rbxmx"
+      },
+      "Leaderboards": {
+        "$path": "build/Leaderboards.rbxmx"
       }
     },
     "ReplicatedStorage": {

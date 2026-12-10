@@ -189,6 +189,21 @@ def main():
         assert find_descendant(plot, "CashSign") is None, f"Plot_{i}.CashSign should be removed"
         assert find_descendant(plot, "OwnerSign") is None, f"Plot_{i}.OwnerSign should be removed"
         assert find_child(plot, "Fence") is not None, f"Plot_{i}.Fence missing"
+        owner_anchor = find_child(plot, "OwnerBillboardAnchor")
+        assert owner_anchor is not None, f"Plot_{i}.OwnerBillboardAnchor missing"
+        owner_bb = find_child(owner_anchor, "PlotOwnerBillboard")
+        assert owner_bb is not None and owner_bb.attrib.get("class") == "BillboardGui", (
+            f"Plot_{i}.OwnerBillboardAnchor.PlotOwnerBillboard missing"
+        )
+        bb_enabled = get_prop(owner_bb, "Enabled")
+        assert bb_enabled is not None and bb_enabled.text == "false", f"Plot_{i}.PlotOwnerBillboard.Enabled must be false"
+        bb_aot = get_prop(owner_bb, "AlwaysOnTop")
+        assert bb_aot is not None and bb_aot.text == "false", f"Plot_{i}.PlotOwnerBillboard.AlwaysOnTop must be false"
+        avatar_frame = find_child(owner_bb, "AvatarFrame")
+        assert avatar_frame is not None, f"Plot_{i}.PlotOwnerBillboard.AvatarFrame missing"
+        assert find_child(avatar_frame, "AvatarImage") is not None, f"Plot_{i}.PlotOwnerBillboard.AvatarFrame.AvatarImage missing"
+        assert find_child(owner_bb, "OwnerName") is not None, f"Plot_{i}.PlotOwnerBillboard.OwnerName missing"
+        assert find_child(owner_bb, "PlotIncome") is not None, f"Plot_{i}.PlotOwnerBillboard.PlotIncome missing"
         pads = find_child(plot, "Pads")
         assert pads is not None, f"Plot_{i}.Pads missing"
         for pad_i in range(1, 17):
@@ -235,7 +250,7 @@ def main():
     for el in plots.iter("Item"):
         if el.attrib.get("class") == "BillboardGui":
             bb_name = get_prop(el, "Name")
-            assert bb_name is not None and bb_name.text == "PriceBillboard", (
+            assert bb_name is not None and bb_name.text in ("PriceBillboard", "PlotOwnerBillboard"), (
                 f"Unexpected BillboardGui in Plots: {bb_name.text if bb_name is not None else None}"
             )
 
@@ -245,13 +260,45 @@ def main():
     assert roll_strip is not None, "RollStrip missing in LaunchRamp"
     rs_sz = get_prop(roll_strip, "size")
     assert rs_sz is not None and abs(float(rs_sz.find("X").text) - 140.0) < 0.1, "RollStrip width must be 140"
-    assert find_child(ramp, "CrossLine") is not None, "CrossLine missing in LaunchRamp"
+    cross_line = find_child(ramp, "CrossLine")
+    assert cross_line is not None, "CrossLine missing in LaunchRamp"
+    cl_z = float(get_prop(cross_line, "CFrame").find("Z").text)
+    assert abs(cl_z - (-65.0)) < 0.1, f"CrossLine must sit on grass-to-strip boundary Z=-65, got {cl_z}"
+    beam_vis = find_child(cross_line, "BeamVisual")
+    assert beam_vis is not None and beam_vis.attrib.get("class") == "Beam", "CrossLine.BeamVisual missing"
+    assert abs(float(get_prop(beam_vis, "Width0").text) - 140.0) < 0.1, "BeamVisual.Width0 must be 140"
+    visual_folder = find_child(cross_line, "Visual")
+    assert visual_folder is not None and len([c for c in visual_folder if c.tag == "Item"]) == 70, "CrossLine.Visual must have 70 dashes"
     assert find_child(ramp, "RimBarrier") is not None, "RimBarrier missing in LaunchRamp"
 
     summit_plaza = find_child(ws, "SummitPlaza")
     assert summit_plaza is not None, "SummitPlaza missing"
     summit_walls = find_child(summit_plaza, "SummitWalls")
     assert summit_walls is not None and len([c for c in summit_walls if c.tag == "Item"]) >= 16, "SummitWalls missing"
+
+    leaderboards = find_child(ws, "Leaderboards")
+    assert leaderboards is not None, "Workspace.Leaderboards missing"
+    for lb_name in ("Leaderboard_TopMoney", "Leaderboard_LuckiestRoll", "Leaderboard_MostEggs"):
+        lb_model = find_child(leaderboards, lb_name)
+        assert lb_model is not None, f"Workspace.Leaderboards.{lb_name} missing"
+        assert find_child(lb_model, "FrameBack") is not None, f"{lb_name}.FrameBack missing"
+        assert find_child(lb_model, "AccentTrim") is not None, f"{lb_name}.AccentTrim missing"
+        board_screen = find_child(lb_model, "BoardScreen")
+        assert board_screen is not None, f"{lb_name}.BoardScreen missing"
+        board_gui = find_child(board_screen, "BoardGui")
+        assert board_gui is not None and board_gui.attrib.get("class") == "SurfaceGui", f"{lb_name}.BoardScreen.BoardGui missing"
+        face_prop = get_prop(board_gui, "Face")
+        assert face_prop is not None and face_prop.text == "3", f"{lb_name}.BoardGui.Face must be 3 (Left -> -X)"
+        assert find_descendant(board_gui, "TitleLabel") is not None, f"{lb_name}.BoardGui TitleLabel missing"
+        assert find_child(board_gui, "StatusLabel") is not None, f"{lb_name}.BoardGui.StatusLabel missing"
+        rows_container = find_child(board_gui, "RowsContainer")
+        assert rows_container is not None, f"{lb_name}.BoardGui.RowsContainer missing"
+        assert find_child(rows_container, "UIListLayout") is not None, f"{lb_name}.RowsContainer.UIListLayout missing"
+        for rank in range(1, 11):
+            row = find_child(rows_container, f"Row_{rank}")
+            assert row is not None, f"{lb_name}.RowsContainer.Row_{rank} missing"
+            for row_child in ("RankLabel", "AvatarImage", "PlayerName", "ValueLabel"):
+                assert find_child(row, row_child) is not None, f"{lb_name}.Row_{rank}.{row_child} missing"
 
     zones = find_child(ws, "MountainZones")
     assert zones is not None, "MountainZones missing"
@@ -281,6 +328,12 @@ def main():
     density = get_prop(atmo, "Density")
     assert density is not None and float(density.text) <= 0.12, "Atmosphere.Density must be <= 0.12"
     assert find_child(lighting, "Sky") is not None, "Lighting.Sky missing"
+    cc = find_child(lighting, "ColorCorrectionEffect")
+    assert cc is not None, "Lighting.ColorCorrectionEffect missing"
+    cc_sat = get_prop(cc, "Saturation")
+    assert cc_sat is not None and 0.0 <= float(cc_sat.text) <= 0.15, "ColorCorrectionEffect.Saturation must be in [0, 0.15]"
+    env_diff = get_prop(lighting, "EnvironmentDiffuseScale")
+    assert env_diff is not None and float(env_diff.text) >= 0.6, "Lighting.EnvironmentDiffuseScale must be >= 0.6"
 
     rep = find_child(root, "ReplicatedStorage")
     assert rep is not None, "ReplicatedStorage missing"
@@ -316,7 +369,7 @@ def main():
     for p in sorted((SRC / "ReplicatedStorage/Shared").glob("*.luau")):
         verify_script(shared, p.stem, "ModuleScript", p, f"Shared.{p.stem}")
 
-    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus", "Rewards_Sync"):
         el = find_child(rem, ev)
         assert el is not None and el.attrib.get("class") == "RemoteEvent", f"Missing RemoteEvent {ev}"
 
@@ -325,6 +378,7 @@ def main():
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
+        "Rewards_GetState", "Rewards_ClaimGift", "Rewards_ClaimDaily",
     ):
         el = find_child(rem, fn)
         assert el is not None and el.attrib.get("class") == "RemoteFunction", f"Missing RemoteFunction {fn}"

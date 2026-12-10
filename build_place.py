@@ -313,6 +313,257 @@ def make_ui_stroke(thickness: float = 3.0, color: tuple[int, int, int] = (20, 20
     return stroke
 
 
+def make_ui_corner(scale: float = 0.0, offset: int = 8) -> ET.Element:
+    corner, props = make_item("UICorner", "UICorner")
+    add_udim(props, "CornerRadius", scale, offset)
+    return corner
+
+
+def make_fredoka_label(
+    name: str,
+    text: str,
+    color: tuple[int, int, int],
+    pos: tuple[float, int, float, int],
+    size: tuple[float, int, float, int],
+    stroke_thickness: float = 3.0,
+    anchor: tuple[float, float] | None = None,
+    align_x: int | None = None,
+    z_index: int | None = None,
+    visible: bool | None = None,
+) -> ET.Element:
+    lbl, props = make_item("TextLabel", name)
+    if anchor is not None:
+        add_vec2(props, "AnchorPoint", *anchor)
+    add_udim2(props, "Position", *pos)
+    add_udim2(props, "Size", *size)
+    add_float(props, "BackgroundTransparency", 1.0)
+    add_int(props, "BorderSizePixel", 0)
+    add_bool(props, "TextScaled", True)
+    add_bool(props, "TextWrapped", True)
+    add_str(props, "Text", text)
+    add_color3(props, "TextColor3", *color)
+    add_font_face(props, "rbxasset://fonts/families/FredokaOne.json", 400, "Normal")
+    if align_x is not None:
+        add_token(props, "TextXAlignment", align_x)
+    if z_index is not None:
+        add_int(props, "ZIndex", z_index)
+    if visible is not None:
+        add_bool(props, "Visible", visible)
+    lbl.append(make_ui_stroke(stroke_thickness, (0, 0, 0)))
+    return lbl
+
+
+def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
+    anchor = make_part(
+        "OwnerBillboardAnchor",
+        (1.0, 1.0, 1.0),
+        (px, py + 14.0, pz),
+        (255, 255, 255),
+        transparency=1.0,
+        can_collide=False,
+    )
+    bb, props = make_item("BillboardGui", "PlotOwnerBillboard")
+    add_bool(props, "Enabled", False)
+    add_bool(props, "AlwaysOnTop", False)
+    add_bool(props, "ResetOnSpawn", False)
+    add_float(props, "MaxDistance", 160.0)
+    add_udim2(props, "Size", 0, 180, 0, 140)
+    add_token(props, "ZIndexBehavior", 1)  # Sibling
+
+    avatar_frame, af_props = make_item("Frame", "AvatarFrame")
+    add_vec2(af_props, "AnchorPoint", 0.5, 0.0)
+    add_udim2(af_props, "Position", 0.5, 0, 0, 4)
+    add_udim2(af_props, "Size", 0, 72, 0, 72)
+    add_color3(af_props, "BackgroundColor3", 16, 18, 24)
+    add_int(af_props, "BorderSizePixel", 0)
+    avatar_frame.append(make_ui_corner(0.5, 0))
+    avatar_frame.append(make_ui_stroke(3.5, (255, 255, 255)))
+
+    avatar_img, ai_props = make_item("ImageLabel", "AvatarImage")
+    add_udim2(ai_props, "Size", 1, 0, 1, 0)
+    add_float(ai_props, "BackgroundTransparency", 1.0)
+    add_int(ai_props, "BorderSizePixel", 0)
+    add_content(ai_props, "Image", "")
+    avatar_img.append(make_ui_corner(0.5, 0))
+    avatar_frame.append(avatar_img)
+    bb.append(avatar_frame)
+
+    bb.append(
+        make_fredoka_label(
+            "OwnerName",
+            "",
+            (255, 255, 255),
+            (0, 0, 0, 80),
+            (1, 0, 0, 28),
+            stroke_thickness=3.0,
+        )
+    )
+    bb.append(
+        make_fredoka_label(
+            "PlotIncome",
+            "$0/s",
+            (120, 230, 90),
+            (0, 0, 0, 108),
+            (1, 0, 0, 26),
+            stroke_thickness=3.0,
+        )
+    )
+
+    anchor.append(bb)
+    return anchor
+
+
+def build_leaderboards_model() -> ET.Element:
+    leaderboards, _ = make_item("Model", "Leaderboards")
+    board_specs = (
+        ("Leaderboard_TopMoney", "TOP MONEY", -52.0, (60, 205, 95)),
+        ("Leaderboard_LuckiestRoll", "LUCKIEST ROLL", -30.0, (175, 85, 255)),
+        ("Leaderboard_MostEggs", "MOST EGGS ROLLED", -8.0, (255, 165, 40)),
+    )
+    top_rank_colors = {
+        1: (255, 215, 55),
+        2: (210, 220, 235),
+        3: (220, 140, 70),
+    }
+
+    for model_name, title, bz, accent_col in board_specs:
+        bm, _ = make_item("Model", model_name)
+        bm.append(make_part("FrameBack", (1.0, 15.2, 19.2), (119.0, 1459.0, bz), (24, 26, 34)))
+        bm.append(make_part("AccentTrim", (0.4, 15.6, 19.6), (119.2, 1459.0, bz), accent_col, material=288))
+        screen = make_part("BoardScreen", (1.0, 14.0, 18.0), (118.2, 1459.0, bz), (30, 34, 46))
+
+        gui, gprops = make_item("SurfaceGui", "BoardGui")
+        add_token(gprops, "Face", 3)  # Enum.NormalId.Left -> -X into Summit Plaza
+        add_token(gprops, "SizingMode", 0)  # FixedSize
+        add_vec2(gprops, "CanvasSize", 600, 480)
+        add_float(gprops, "LightInfluence", 0.2)
+        add_bool(gprops, "AlwaysOnTop", False)
+        add_bool(gprops, "ResetOnSpawn", False)
+        add_bool(gprops, "ClipsDescendants", True)
+        add_float(gprops, "MaxDistance", 250.0)
+        add_token(gprops, "ZIndexBehavior", 1)  # Sibling
+
+        bg, bg_props = make_item("Frame", "Background")
+        add_udim2(bg_props, "Size", 1, 0, 1, 0)
+        add_color3(bg_props, "BackgroundColor3", 28, 32, 44)
+        add_int(bg_props, "BorderSizePixel", 0)
+        add_int(bg_props, "ZIndex", 1)
+        gui.append(bg)
+
+        header, h_props = make_item("Frame", "HeaderBanner")
+        add_udim2(h_props, "Size", 1, -16, 0, 68)
+        add_udim2(h_props, "Position", 0, 8, 0, 8)
+        add_color3(h_props, "BackgroundColor3", *accent_col)
+        add_int(h_props, "BorderSizePixel", 0)
+        add_int(h_props, "ZIndex", 2)
+        header.append(make_ui_corner(0.0, 12))
+        header.append(make_ui_stroke(3.0, (20, 20, 28)))
+        header.append(
+            make_fredoka_label(
+                "TitleLabel",
+                title,
+                (255, 255, 255),
+                (0, 8, 0, 4),
+                (1, -16, 1, -8),
+                stroke_thickness=3.5,
+                z_index=3,
+            )
+        )
+        gui.append(header)
+
+        gui.append(
+            make_fredoka_label(
+                "StatusLabel",
+                "Loading...",
+                (255, 255, 255),
+                (0.5, 0, 0.55, 0),
+                (1, -32, 0, 60),
+                stroke_thickness=3.0,
+                anchor=(0.5, 0.5),
+                z_index=5,
+                visible=False,
+            )
+        )
+
+        rows_container, rc_props = make_item("Frame", "RowsContainer")
+        add_udim2(rc_props, "Size", 1, -20, 1, -88)
+        add_udim2(rc_props, "Position", 0, 10, 0, 82)
+        add_float(rc_props, "BackgroundTransparency", 1.0)
+        add_int(rc_props, "BorderSizePixel", 0)
+        add_int(rc_props, "ZIndex", 2)
+
+        list_layout, ll_props = make_item("UIListLayout", "UIListLayout")
+        add_udim(ll_props, "Padding", 0.0, 4)
+        add_token(ll_props, "SortOrder", 2)  # LayoutOrder
+        rows_container.append(list_layout)
+
+        for rank in range(1, 11):
+            row, r_props = make_item("Frame", f"Row_{rank}")
+            add_udim2(r_props, "Size", 1, 0, 0, 35)
+            add_bool(r_props, "Visible", False)
+            add_int(r_props, "LayoutOrder", rank)
+            add_color3(r_props, "BackgroundColor3", 44, 48, 64)
+            add_int(r_props, "BorderSizePixel", 0)
+            row.append(make_ui_corner(0.0, 8))
+
+            rank_col = top_rank_colors.get(rank, (230, 235, 248))
+            if rank in top_rank_colors:
+                row.append(make_ui_stroke(2.0, rank_col))
+
+            row.append(
+                make_fredoka_label(
+                    "RankLabel",
+                    f"#{rank}",
+                    rank_col,
+                    (0, 6, 0, 0),
+                    (0, 56, 1, 0),
+                    stroke_thickness=2.0,
+                )
+            )
+
+            av, av_props = make_item("ImageLabel", "AvatarImage")
+            add_vec2(av_props, "AnchorPoint", 0.0, 0.5)
+            add_udim2(av_props, "Position", 0, 66, 0.5, 0)
+            add_udim2(av_props, "Size", 0, 28, 0, 28)
+            add_color3(av_props, "BackgroundColor3", 24, 26, 36)
+            add_int(av_props, "BorderSizePixel", 0)
+            add_content(av_props, "Image", "")
+            av.append(make_ui_corner(0.5, 0))
+            row.append(av)
+
+            row.append(
+                make_fredoka_label(
+                    "PlayerName",
+                    "",
+                    (255, 255, 255),
+                    (0, 102, 0, 0),
+                    (1, -240, 1, 0),
+                    stroke_thickness=2.0,
+                    align_x=0,  # Left
+                )
+            )
+            row.append(
+                make_fredoka_label(
+                    "ValueLabel",
+                    "",
+                    (120, 235, 110),
+                    (1, -8, 0, 0),
+                    (0, 128, 1, 0),
+                    stroke_thickness=2.0,
+                    anchor=(1.0, 0.0),
+                    align_x=1,  # Right
+                )
+            )
+            rows_container.append(row)
+
+        gui.append(rows_container)
+        screen.append(gui)
+        bm.append(screen)
+        leaderboards.append(bm)
+
+    return leaderboards
+
+
 def make_gui_label(
     name: str,
     text: str,
@@ -936,7 +1187,7 @@ def build():
 
     # Summit Plaza (Y = 1450, Z = -75..85)
     summit, _ = make_item("Model", "SummitPlaza")
-    summit_deck = make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (58, 217, 0), material=256, top_surface=5)
+    summit_deck = make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (58, 217, 0), material=256, top_surface=3)
     ref_lobby = find_child(ref.ws, "Lobby")
     ref_grass = find_child(ref_lobby, "Grass") if ref_lobby is not None else None
     ref_checker_tex = None
@@ -993,11 +1244,11 @@ def build():
 
     # Walk-on Roll Strip spanning the 140-stud canyon rim at Z = -75..-65 (matching StarterArea)
     ramp, _ = make_item("Model", "LaunchRamp")
-    strip = make_part("RollStrip", (140, 1.0, 10), (0, 1449.6, -70), (255, 110, 0), material=256, top_surface=5)
+    strip = make_part("RollStrip", (140, 1.0, 10), (0, 1449.6, -70), (255, 106, 0), material=256, top_surface=5)
     if ref_checker_tex is not None:
         strip_tex = ref.clone(ref_checker_tex, used_md5)
         set_prop(strip_tex, "token", "Face", "1")
-        set_prop(strip_tex, "float", "Transparency", "0.52")
+        set_prop(strip_tex, "float", "Transparency", "0.8")
         c3_el = get_prop(strip_tex, "Color3")
         if c3_el is not None:
             c3_el.find("R").text = "1.0"  # type: ignore[union-attr]
@@ -1005,9 +1256,43 @@ def build():
             c3_el.find("B").text = "0.0"  # type: ignore[union-attr]
         strip.append(strip_tex)
     ramp.append(strip)
-    cross_line = make_part("CrossLine", (140, 0.25, 0.5), (0, 1450.2, -74.75), (255, 255, 255), material=288, transparency=1.0, can_collide=False)
-    for dx in range(-68, 69, 4):
-        cross_line.append(make_part("Dash", (2.0, 0.16, 0.45), (float(dx), 1450.15, -74.75), (255, 255, 255), material=288, can_collide=False))
+
+    # Inner-edge CrossLine (Z = -65, grass-to-strip boundary) matching reference StarterArea.CrossLine:
+    # crisp white Neon dashes + vertical glowing BeamVisual fading upward along the full 140-stud width.
+    cross_line = make_part("CrossLine", (140, 0.25, 0.5), (0, 1450.225, -65.0), (248, 248, 248), material=288, transparency=1.0, can_collide=False)
+    cl_props = cross_line.find("Properties")
+    assert cl_props is not None
+    add_bool(cl_props, "CanTouch", False)
+
+    def make_beam_attachment(att_name: str, local_y: float) -> ET.Element:
+        att, ap = make_item("Attachment", att_name)
+        cf_el = ET.SubElement(ap, "CoordinateFrame", {"name": "CFrame"})
+        for k, v in (("X", 0.0), ("Y", local_y), ("Z", 0.0),
+                     ("R00", 0.0), ("R01", 1.0), ("R02", 0.0),
+                     ("R10", -1.0), ("R11", 0.0), ("R12", 0.0),
+                     ("R20", 0.0), ("R21", 0.0), ("R22", 1.0)):
+            ET.SubElement(cf_el, k).text = f"{v:g}"
+        return att
+
+    att1 = make_beam_attachment("1", -0.25)
+    att2 = make_beam_attachment("2", 2.0)
+    cross_line.append(att1)
+    cross_line.append(att2)
+
+    beam, bp = make_item("Beam", "BeamVisual")
+    ET.SubElement(bp, "Ref", {"name": "Attachment0"}).text = att1.attrib["referent"]
+    ET.SubElement(bp, "Ref", {"name": "Attachment1"}).text = att2.attrib["referent"]
+    add_float(bp, "LightEmission", 0.35)
+    add_float(bp, "TextureSpeed", 0.0)
+    ET.SubElement(bp, "NumberSequence", {"name": "Transparency"}).text = "0 0.28 0 1 1 0 "
+    add_float(bp, "Width0", 140.0)
+    add_float(bp, "Width1", 140.0)
+    cross_line.append(beam)
+
+    visual_folder, _ = make_item("Folder", "Visual")
+    for dx in range(-69, 70, 2):
+        visual_folder.append(make_part("Visual", (1.25, 0.25, 0.5), (float(dx), 1450.05, -65.0), (255, 255, 255), material=288, can_collide=False))
+    cross_line.append(visual_folder)
     ramp.append(cross_line)
     ramp.append(make_part("RimBarrier", (140, 30, 2), (0, 1465, -75), (255, 255, 255), transparency=1.0, can_collide=True))
     ws.append(ramp)
@@ -1241,8 +1526,10 @@ def build():
             )
             pads.append(pad)
         pm.append(pads)
+        pm.append(make_plot_owner_billboard(float(px), float(py), float(pz)))
         plots.append(pm)
     ws.append(plots)
+    ws.append(build_leaderboards_model())
 
     # 19-Zone Mountain Slope + Terraced Canyon Walls + Extracted Biome Props
     zones_folder, _ = make_item("Folder", "MountainZones")
@@ -1305,12 +1592,27 @@ def build():
         zones_folder.append(zm)
     ws.append(zones_folder)
 
-    # Lighting (import Sky & post-FX from reference place while keeping clear summit vista)
+    # Lighting (reference Ambient/Diffuse ratio keeps studs soft/shallow while ExposureCompensation prevents glare)
     lighting, l_props = make_item("Lighting", "Lighting")
     add_float(l_props, "FogEnd", 100000.0)
-    add_float(l_props, "Brightness", 2.2)
+    add_float(l_props, "Brightness", 2.6)
+    add_color3(l_props, "Ambient", 185, 185, 185)
+    add_color3(l_props, "OutdoorAmbient", 70, 70, 70)
+    add_float(l_props, "EnvironmentDiffuseScale", 1.0)
+    add_float(l_props, "EnvironmentSpecularScale", 0.3)
+    add_float(l_props, "ExposureCompensation", -0.35)
+    add_bool(l_props, "GlobalShadows", False)
+    add_str(l_props, "TimeOfDay", "12:00:00")
+    add_float(l_props, "GeographicLatitude", 0.0)
+    add_float(l_props, "ShadowSoftness", 0.2)
+    add_bool(l_props, "PrioritizeLightingQuality", True)
+    add_token(l_props, "Technology", 3)
+    add_token(l_props, "LightingStyle", 1)
     atmo, a_props = make_item("Atmosphere", "Atmosphere")
-    add_float(a_props, "Density", 0.08)
+    add_float(a_props, "Density", 0.11)
+    add_float(a_props, "Offset", 1.0)
+    add_color3(a_props, "Color", 0, 235, 255)
+    add_color3(a_props, "Decay", 0, 220, 255)
     lighting.append(atmo)
     for l_cls in ("Sky", "SunRaysEffect", "BloomEffect", "ColorCorrectionEffect"):
         for ch in ref.lighting:
@@ -1318,6 +1620,10 @@ def build():
                 cloned_fx = ref.clone(ch, used_md5)
                 if not get_name(cloned_fx):
                     set_prop(cloned_fx, "string", "Name", l_cls)
+                if l_cls == "ColorCorrectionEffect":
+                    set_prop(cloned_fx, "float", "Contrast", "0.0")
+                    set_prop(cloned_fx, "float", "Saturation", "0.05")
+                    set_prop(cloned_fx, "float", "Brightness", "0.0")
                 lighting.append(cloned_fx)
                 break
     root.append(lighting)
@@ -1335,7 +1641,7 @@ def build():
     rep.append(sh_folder)
 
     rem_folder, _ = make_item("Folder", "Remotes")
-    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus", "Rewards_Sync"):
         el, _ = make_item("RemoteEvent", ev)
         rem_folder.append(el)
     for fn in (
@@ -1343,6 +1649,7 @@ def build():
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
+        "Rewards_GetState", "Rewards_ClaimGift", "Rewards_ClaimDaily",
     ):
         el, _ = make_item("RemoteFunction", fn)
         rem_folder.append(el)
@@ -1405,7 +1712,7 @@ def build():
     # Export individual Workspace subtrees as .rbxmx for Rojo live sync
     build_dir = ROOT / "build"
     build_dir.mkdir(exist_ok=True)
-    for model_name in ("SummitPlaza", "SummitSpawn", "LaunchRamp", "Shop", "Plots", "MountainZones"):
+    for model_name in ("SummitPlaza", "SummitSpawn", "LaunchRamp", "Shop", "Plots", "MountainZones", "Leaderboards"):
         node = find_child(ws, model_name)
         if node is None:
             continue
