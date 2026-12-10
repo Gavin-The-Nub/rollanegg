@@ -16,6 +16,7 @@ local function loadConfigTree()
 		"StandsConfig",
 		"FenceConfig",
 		"SoundsConfig",
+		"RewardsConfig",
 	}
 	local fakeParent: { [string]: any } = {}
 	for _, name in ipairs(order) do
@@ -153,5 +154,15 @@ Runner.assertTrue(cfg.PetsConfig.Get("Forest_Snail") ~= nil, "Forest_Snail exist
 for petId, pet in pairs(cfg.PetsConfig.List) do
 	Runner.assertTrue(typeof(pet.ModelName) == "string" and #pet.ModelName > 0, "Pet has ModelName: " .. tostring(petId))
 end
+
+-- 8. Offline/Leaderboard GameConfig & RewardsConfig
+Runner.assertEq(cfg.GameConfig.OfflineEarningsMaxSeconds, 28800, "OfflineEarningsMaxSeconds is 8 hours")
+Runner.assertEq(cfg.GameConfig.LeaderboardRefreshInterval, 60, "LeaderboardRefreshInterval is 60s")
+Runner.assertEq(#cfg.RewardsConfig.FreeGifts, 8, "Expected 8 FreeGifts")
+Runner.assertEq(cfg.RewardsConfig.FreeGifts[1].UnlockSeconds, 0, "FreeGift 1 unlocks immediately")
+Runner.assertEq(cfg.RewardsConfig.FreeGifts[8].UnlockSeconds, 1740, "FreeGift 8 unlocks at 29m")
+Runner.assertEq(#cfg.RewardsConfig.DailyRewards, 7, "Expected 7 DailyRewards")
+Runner.assertEq(cfg.RewardsConfig.ComputeCashReward({ BaseMin = 1000, IncomeSeconds = 60 }, 5), 1000, "Cash reward respects BaseMin")
+Runner.assertEq(cfg.RewardsConfig.ComputeCashReward({ BaseMin = 1000, IncomeSeconds = 60 }, 100), 6000, "Cash reward scales with plot $/s")
 
 print("ALL CONFIG TESTS PASSED")

@@ -263,4 +263,35 @@ local r6TorsoEnd = ThrowAnimMath.SampleR6BoneCFrame("Torso", ThrowAnimMath.THROW
 Runner.assertNear(r6Torso0.Position.X, -0.21, 0.02, "SampleR6BoneCFrame start X")
 Runner.assertNear(r6TorsoEnd.Position.Y, -1.17, 0.02, "SampleR6BoneCFrame clamps to end keyframe")
 
+-- PetRoll oneIn field on every roll
+local oneInSample = PetRoll.RollForDistance(AreasConfig.StartGap, 1, Random.new(17))
+Runner.assertTrue(typeof(oneInSample.oneIn) == "number" and oneInSample.oneIn >= 1, "RollForDistance always returns oneIn >= 1")
+
+-- Boosts timed multipliers (backward-compatible with 1-arg calls)
+local fakePlr = {
+	GetAttribute = function(_, k: string)
+		if k == "GamepassXpMult" then return 2 end
+		if k == "GamepassCashMult" then return 2 end
+		if k == "GamepassLuckMult" then return 2 end
+		return nil
+	end,
+}
+local boostData = {
+	EquippedTrail = "StarterTrail",
+	ActiveBoosts = {
+		LuckMult = 5,
+		LuckExpiresAt = 2000,
+		MoneyMult = 2,
+		MoneyExpiresAt = 2000,
+		XpMult = 2,
+		XpExpiresAt = 2000,
+	},
+}
+Runner.assertEq(Boosts.GetTimedMultiplier(boostData, "Luck", 1500), 5, "Active timed LuckMult is 5x before expiry")
+Runner.assertEq(Boosts.GetTimedMultiplier(boostData, "Luck", 2000), 1, "Expired timed LuckMult returns 1x")
+Runner.assertEq(Boosts.GetPlayerCashMultiplier(fakePlr, boostData, 1500), 4, "Cash mult combines gamepass (2x) * timed (2x)")
+Runner.assertEq(Boosts.GetPlayerXpMultiplier(fakePlr, boostData, 1500), 4, "XP mult combines gamepass (2x) * timed (2x)")
+Runner.assertEq(Boosts.GetLuckRolls(fakePlr, boostData, 1500), 10, "Luck rolls combine gamepass (2x) * timed (5x)")
+Runner.assertEq(Boosts.GetLuckRolls(fakePlr), 2, "1-arg GetLuckRolls remains backward compatible")
+
 print("ALL SHARED TESTS PASSED")

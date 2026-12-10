@@ -4,6 +4,8 @@ return {
 	PlotCount = 5,
 	DataStoreName = "RollAnEgg_v1",
 	AutoSaveInterval = 60,
+	OfflineEarningsMaxSeconds = 8 * 3600,
+	LeaderboardRefreshInterval = 60,
 	StartingMoney = 100,
 	StartingEggs = {
 		BasicEgg = 1,

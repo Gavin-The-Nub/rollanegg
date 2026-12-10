@@ -190,7 +190,7 @@ function PetRoll.RollSize(luckRolls: number?, rng: Random?): (number, number, st
 	return bestScale, bestSteps, PetRoll.SizeTitleForSteps(bestSteps)
 end
 
-local function computeLuckyOdds(mut: any, sizeSteps: number): (boolean, string?, number?)
+local function computeLuckyOdds(mut: any, sizeSteps: number): (boolean, string?, number?, number)
 	local sz = MutationsConfig.Size
 	local pSize = 1
 	for s = 0, sizeSteps - 1 do
@@ -212,9 +212,10 @@ local function computeLuckyOdds(mut: any, sizeSteps: number): (boolean, string?,
 	end
 
 	local combined = pMut * pSize
+	local oneIn = if combined > 0 then math.max(1, math.floor(1 / combined + 0.5)) else 1
 	local luckyCfg = GameConfig.LuckyCatch
 	if combined <= 0 or combined > luckyCfg.MaxChance * 1.000000001 then
-		return false, nil, nil
+		return false, nil, nil, oneIn
 	end
 	local tierName = luckyCfg.Tiers[1].Name
 	for _, tier in ipairs(luckyCfg.Tiers) do
@@ -222,9 +223,8 @@ local function computeLuckyOdds(mut: any, sizeSteps: number): (boolean, string?,
 			tierName = tier.Name
 		end
 	end
-	local oneIn = math.max(1, math.floor(1 / combined + 0.5))
 	local score = oneIn ^ (luckyCfg.Exponent or 2)
-	return true, tierName, score
+	return true, tierName, score, oneIn
 end
 
 function PetRoll.RollForDistance(logicalDistance: number, luckRolls: number?, rng: Random?, recentModels: { string }?)
@@ -252,7 +252,7 @@ function PetRoll.RollForDistance(logicalDistance: number, luckRolls: number?, rn
 	local sizeIncomeMult = sizeScale ^ MutationsConfig.Size.IncomeExponent
 	local totalMult = mut.Multiplier * sizeIncomeMult
 	local finalIncome = math.max(1, math.floor(chosen.Income * totalMult))
-	local isLucky, luckyTier, luckyScore = computeLuckyOdds(mut, sizeSteps)
+	local isLucky, luckyTier, luckyScore, oneIn = computeLuckyOdds(mut, sizeSteps)
 
 	return {
 		petId = chosen.Id,
@@ -272,6 +272,7 @@ function PetRoll.RollForDistance(logicalDistance: number, luckRolls: number?, rn
 		isLuckyCatch = isLucky,
 		luckyTier = luckyTier,
 		luckyScore = luckyScore,
+		oneIn = oneIn,
 	}
 end
 
