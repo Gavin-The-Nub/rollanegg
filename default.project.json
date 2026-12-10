@@ -1,0 +1,61 @@
+{
+  "name": "RollAnEggDownAMountain",
+  "servePort": 34873,
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "StreamingEnabled": false
+      },
+      "SummitPlaza": {
+        "$path": "build/SummitPlaza.rbxmx"
+      },
+      "SummitSpawn": {
+        "$path": "build/SummitSpawn.rbxmx"
+      },
+      "LaunchRamp": {
+        "$path": "build/LaunchRamp.rbxmx"
+      },
+      "Shop": {
+        "$path": "build/Shop.rbxmx"
+      },
+      "TrainingStations": {
+        "$path": "build/TrainingStations.rbxmx"
+      },
+      "Plots": {
+        "$path": "build/Plots.rbxmx"
+      },
+      "MountainZones": {
+        "$path": "build/MountainZones.rbxmx"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "Config": {
+        "$path": "src/ReplicatedStorage/Config"
+      },
+      "Shared": {
+        "$path": "src/ReplicatedStorage/Shared"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "$path": "src/ServerScriptService"
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
+        "Client": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/Client"
+        }
+      }
+    }
+  }
+}

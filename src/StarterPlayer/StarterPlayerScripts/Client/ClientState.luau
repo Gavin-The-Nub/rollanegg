@@ -6,14 +6,20 @@ local ClientState = {
 		Xp = 0,
 		OwnedBar = 1,
 		FenceLevel = 0,
+		OwnedTrails = { StarterTrail = true },
+		EquippedTrail = "StarterTrail",
+		ThrowPower = 0,
 		EggInventory = {},
 		PetInventory = {},
 		PlacedPets = {},
 		PendingPlotCash = 0,
 	},
 	SelectedEggId = "BasicEgg",
+	HudVisible = true,
+	DiscoveredPets = {} :: { [string]: boolean },
 	Listeners = {} :: { (any) -> () },
 	NotifyListeners = {} :: { (string, Color3?) -> () },
+	HudListeners = {} :: { (boolean) -> () },
 }
 
 local function emitChanged()
@@ -24,13 +30,9 @@ end
 
 function ClientState.Update(newData: any)
 	ClientState.Data = newData
-	local inv = newData.EggInventory or {}
-	if (inv[ClientState.SelectedEggId] or 0) <= 0 then
-		for eggId, count in pairs(inv) do
-			if count > 0 then
-				ClientState.SelectedEggId = eggId
-				break
-			end
+	for _, pet in pairs(newData.PetInventory or {}) do
+		if typeof(pet) == "table" and typeof(pet.petId) == "string" then
+			ClientState.DiscoveredPets[pet.petId] = true
 		end
 	end
 	emitChanged()
@@ -54,6 +56,17 @@ end
 function ClientState.Notify(msg: string, color: Color3?)
 	for _, fn in ipairs(ClientState.NotifyListeners) do
 		task.spawn(fn, msg, color)
+	end
+end
+
+function ClientState.OnHudVisibilityChanged(fn: (boolean) -> ())
+	table.insert(ClientState.HudListeners, fn)
+end
+
+function ClientState.SetHudVisible(visible: boolean)
+	ClientState.HudVisible = visible
+	for _, fn in ipairs(ClientState.HudListeners) do
+		task.spawn(fn, visible)
 	end
 end
 

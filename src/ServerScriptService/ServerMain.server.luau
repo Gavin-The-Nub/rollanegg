@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
+local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ShopService = require(script.Parent:WaitForChild("ShopService"))
@@ -16,6 +17,56 @@ ShopService.Init(PlayerDataService)
 TrainingService.Init(PlayerDataService)
 RollService.Init(PlayerDataService)
 PlotService.Init(PlayerDataService)
+
+local function applyPlayerTrail(player: Player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp or not hrp:IsA("BasePart") then
+		return
+	end
+	local data = PlayerDataService.GetData(player)
+	local trailId = if data and typeof(data.EquippedTrail) == "string" then data.EquippedTrail else GameConfig.DefaultTrailId
+	local trailCfg = TrailsConfig.Get(trailId)
+
+	local old = hrp:FindFirstChild("PlayerEquippedTrail")
+	if old then
+		old:Destroy()
+	end
+	local a0 = hrp:FindFirstChild("PlayerTrailA0")
+	if not a0 then
+		local att0 = Instance.new("Attachment")
+		att0.Name = "PlayerTrailA0"
+		att0.Position = Vector3.new(0, 1.4, 0)
+		att0.Parent = hrp
+		a0 = att0
+	end
+	local a1 = hrp:FindFirstChild("PlayerTrailA1")
+	if not a1 then
+		local att1 = Instance.new("Attachment")
+		att1.Name = "PlayerTrailA1"
+		att1.Position = Vector3.new(0, -1.4, 0)
+		att1.Parent = hrp
+		a1 = att1
+	end
+
+	local tr = Instance.new("Trail")
+	tr.Name = "PlayerEquippedTrail"
+	tr.Attachment0 = a0 :: Attachment
+	tr.Attachment1 = a1 :: Attachment
+	tr.Color = ColorSequence.new(trailCfg.ColorA, trailCfg.ColorB)
+	tr.LightEmission = trailCfg.LightEmission
+	tr.Lifetime = trailCfg.Lifetime
+	tr.MinLength = 0.1
+	tr.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	tr.WidthScale = NumberSequence.new(1, 0)
+	tr.Parent = hrp
+end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local DEFAULT_RF_COOLDOWN = 0.15
@@ -55,8 +106,8 @@ bindRF("Train_Rep", function(player)
 	return TrainingService.TrainRep(player)
 end, 0)
 
-bindRF("Roll_Start", function(player, eggId, meter)
-	return RollService.StartRoll(player, eggId, meter)
+bindRF("Roll_Start", function(player, meterOrEgg, reqPower)
+	return RollService.StartRoll(player, meterOrEgg, reqPower)
 end)
 
 bindRF("Roll_Finish", function(player, rollId)
@@ -65,6 +116,26 @@ end)
 
 bindRF("Shop_BuyEgg", function(player, eggId, qty)
 	return ShopService.BuyEgg(player, eggId, qty)
+end)
+
+bindRF("Shop_BuyTrail", function(player, trailId)
+	local res = ShopService.BuyTrail(player, trailId)
+	if res.ok then
+		applyPlayerTrail(player)
+	end
+	return res
+end)
+
+bindRF("Shop_EquipTrail", function(player, trailId)
+	local res = ShopService.EquipTrail(player, trailId)
+	if res.ok then
+		applyPlayerTrail(player)
+	end
+	return res
+end)
+
+bindRF("Player_SetThrowPower", function(player, requestedPower)
+	return ShopService.SetThrowPower(player, requestedPower)
 end)
 
 bindRF("Shop_BuyStand", function(player, standIdx)
@@ -95,10 +166,6 @@ bindRF("Plot_UpgradeFence", function(player)
 	return res
 end)
 
-bindRF("Plot_ClaimIncome", function(player)
-	return PlotService.ClaimIncome(player)
-end)
-
 local function spawnAtSummit(player: Player, character: Model)
 	local hrp = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -114,6 +181,7 @@ local function spawnAtSummit(player: Player, character: Model)
 			local plotSpawn = if plot then plot:FindFirstChild("SpawnPoint") :: BasePart? else nil
 			if plotSpawn then
 				hrp.CFrame = plotSpawn.CFrame + Vector3.new(0, 4, 0)
+				applyPlayerTrail(player)
 				return
 			end
 		end
@@ -121,6 +189,7 @@ local function spawnAtSummit(player: Player, character: Model)
 			hrp.CFrame = spawnPad.CFrame + Vector3.new(0, 4, 0)
 		end
 	end
+	applyPlayerTrail(player)
 end
 
 local function onPlayerAdded(player: Player)

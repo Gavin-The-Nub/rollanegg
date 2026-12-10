@@ -9,7 +9,7 @@ local FenceConfig = require(Config:WaitForChild("FenceConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
-local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 
 local PlotService = {}
 local playerData: any = nil
@@ -54,8 +54,6 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 	local template = if animalsFolder and typeof(modelName) == "string" then animalsFolder:FindFirstChild(modelName) else nil
 
 	local model: Model
-	local anchorPart: BasePart
-	local topOffset = 3.2
 
 	if template and template:IsA("Model") then
 		model = template:Clone()
@@ -72,8 +70,10 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 		end
 		local _, rawSize = model:GetBoundingBox()
 		local maxDim = math.max(rawSize.X, rawSize.Y, rawSize.Z)
+		local sizeScale = math.max(1, pet.size or 1)
+		local visualSize = 4.0 * (1 + math.min(math.log(sizeScale) / math.log(1.5), 6) * 0.28)
 		if maxDim > 0.05 then
-			model:ScaleTo(model:GetScale() * (4.0 / maxDim))
+			model:ScaleTo(model:GetScale() * (visualSize / maxDim))
 		end
 		local boxCf, boxSize = model:GetBoundingBox()
 		local curPivot = model:GetPivot()
@@ -82,14 +82,6 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 		local delta = Vector3.new(pad.Position.X - boxCf.Position.X, targetBottomY - bottomY, pad.Position.Z - boxCf.Position.Z)
 		model:PivotTo(CFrame.new(curPivot.Position + delta) * (curPivot - curPivot.Position))
 		applyMutationVisuals(model, pet.mutation or "None", mutCfg)
-
-		local chosen: BasePart? = model.PrimaryPart
-		if not chosen then
-			chosen = model:FindFirstChildWhichIsA("BasePart", true)
-		end
-		assert(chosen ~= nil, "Cloned Animal model missing BasePart")
-		anchorPart = chosen
-		topOffset = (boxCf.Position.Y + boxSize.Y * 0.5 + delta.Y) - anchorPart.Position.Y + 1.8
 	else
 		model = Instance.new("Model")
 		model.Name = "PetVisual"
@@ -104,25 +96,7 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 		body.Color = if pet.mutation ~= "None" then mutCfg.Color elseif petCfg then petCfg.Color else rarCfg.Color
 		body.CFrame = pad.CFrame + Vector3.new(0, 2.2, 0)
 		body.Parent = model
-		anchorPart = body
 	end
-
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(150, 52)
-	bb.StudsOffset = Vector3.new(0, topOffset, 0)
-	bb.AlwaysOnTop = false
-	bb.Parent = anchorPart
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.TextScaled = true
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextColor3 = rarCfg.Color
-	lbl.TextStrokeTransparency = 0.2
-	local prefix = if pet.mutation ~= "None" then ("[" .. pet.mutation .. "] ") else ""
-	lbl.Text = ("%s%s\n$%s/s"):format(prefix, pet.name, NumberFormat.Format(pet.finalIncome or 0))
-	lbl.Parent = bb
 
 	model.Parent = pad
 	return model
@@ -174,22 +148,12 @@ local function getPlayerPlotModel(player: Player): (Instance?, any)
 	return plotModel, data
 end
 
-local function updatePlotSigns(plotModel: Instance, player: Player, data: any)
-	local ownerLabel = plotModel:FindFirstChild("OwnerSign", true)
-	if ownerLabel and ownerLabel:IsA("TextLabel") then
-		ownerLabel.Text = player.Name .. "'s Plot"
-	end
-
-	local cashLabel = plotModel:FindFirstChild("CashSign", true)
-	if cashLabel and cashLabel:IsA("TextLabel") then
-		cashLabel.Text = "$" .. NumberFormat.Format(data.PendingPlotCash or 0)
-	end
-end
-
-local function updateCashSign(player: Player)
-	local plotModel, data = getPlayerPlotModel(player)
-	if plotModel and data then
-		updatePlotSigns(plotModel, player, data)
+local function flushPendingPlotCash(data: any)
+	local pending = data.PendingPlotCash or 0
+	if pending >= 1 then
+		local whole = math.floor(pending)
+		data.Money = (data.Money or 0) + whole
+		data.PendingPlotCash = pending - whole
 	end
 end
 
@@ -198,8 +162,6 @@ local function refreshPlotVisuals(player: Player)
 	if not plotModel or not data then
 		return
 	end
-
-	updatePlotSigns(plotModel, player, data)
 
 	local maxSlots = FenceConfig.SlotsFor(data.FenceLevel or 0)
 	local padsFolder = plotModel:FindFirstChild("Pads")
@@ -211,7 +173,7 @@ local function refreshPlotVisuals(player: Player)
 		if pad:IsA("BasePart") then
 			local idx = tonumber(string.match(pad.Name, "Pad_(%d+)")) or 0
 			local unlocked = idx >= 1 and idx <= maxSlots
-			pad.Transparency = if unlocked then 0 else 0.7
+			pad.Transparency = 1
 			local existing = pad:FindFirstChild("PetVisual")
 			if existing then
 				existing:Destroy()
@@ -236,6 +198,10 @@ function PlotService.AssignPlot(player: Player): number?
 		if plotOwners[i] == nil then
 			plotOwners[i] = player
 			playerPlots[player.UserId] = i
+			local data = if playerData then playerData.GetData(player) else nil
+			if data then
+				flushPendingPlotCash(data)
+			end
 			refreshPlotVisuals(player)
 			return i
 		end
@@ -254,20 +220,11 @@ function PlotService.ReleasePlot(player: Player)
 		local plotsFolder = Workspace:FindFirstChild("Plots")
 		local plotModel = if plotsFolder then plotsFolder:FindFirstChild("Plot_" .. tostring(idx)) else nil
 		if plotModel then
-			local ownerLabel = plotModel:FindFirstChild("OwnerSign", true)
-			if ownerLabel and ownerLabel:IsA("TextLabel") then
-				ownerLabel.Text = "Empty Plot"
-			end
-			local cashLabel = plotModel:FindFirstChild("CashSign", true)
-			if cashLabel and cashLabel:IsA("TextLabel") then
-				cashLabel.Text = "$0"
-			end
 			local padsFolder = plotModel:FindFirstChild("Pads")
 			if padsFolder then
 				for _, pad in ipairs(padsFolder:GetChildren()) do
 					if pad:IsA("BasePart") then
-						local padIdx = tonumber(string.match(pad.Name, "Pad_(%d+)")) or 0
-						pad.Transparency = if padIdx >= 1 and padIdx <= GameConfig.BasePetSlots then 0 else 0.7
+						pad.Transparency = 1
 					end
 					local vis = pad:FindFirstChild("PetVisual")
 					if vis then vis:Destroy() end
@@ -342,7 +299,8 @@ function PlotService.SellPet(player: Player, petUid: any)
 			data.PlacedPets[k] = nil
 		end
 	end
-	local sellValue = math.max(5, math.floor((pet.finalIncome or 0) * 10))
+	local sellMult = if GameConfig.Economy and GameConfig.Economy.SellMultiplier then GameConfig.Economy.SellMultiplier else 20
+	local sellValue = math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
 	data.PetInventory[petUid] = nil
 	data.Money += sellValue
 	refreshPlotVisuals(player)
@@ -372,22 +330,6 @@ function PlotService.EquipBest(player: Player)
 	return { ok = true }
 end
 
-function PlotService.ClaimIncome(player: Player)
-	local data, err = getLoadedProfile(player)
-	if not data then
-		return { ok = false, error = err }
-	end
-	local pending = math.floor(data.PendingPlotCash or 0)
-	if pending <= 0 then
-		return { ok = true, claimed = 0 }
-	end
-	data.PendingPlotCash = 0
-	data.Money += pending
-	refreshPlotVisuals(player)
-	playerData.SyncPlayer(player)
-	return { ok = true, claimed = pending }
-end
-
 function PlotService.TickIncome(dt: number)
 	if typeof(dt) ~= "number" or dt ~= dt or math.abs(dt) == math.huge or dt <= 0 or not playerData then
 		return
@@ -404,9 +346,10 @@ function PlotService.TickIncome(dt: number)
 					end
 				end
 				if perSec > 0 then
-					data.PendingPlotCash = (data.PendingPlotCash or 0) + perSec * dt
-					updateCashSign(player)
+					local cashMult = Boosts.GetGamepassCashMultiplier(player)
+					data.PendingPlotCash = (data.PendingPlotCash or 0) + perSec * cashMult * dt
 				end
+				flushPendingPlotCash(data)
 			end
 		end
 	end

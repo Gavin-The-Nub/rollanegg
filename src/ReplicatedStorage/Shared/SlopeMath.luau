@@ -40,29 +40,39 @@ function SlopeMath.LogicalToWorld(logicalDistance: number, lateralOffset: number
 	return Vector3.new(x, y, z), pitch
 end
 
-function SlopeMath.ComputeTargetDistance(pushPower: number, eggMultiplier: number, meterNormalized: number, variance: number?): number
-	local mult = RollMeterMath.EvaluateMultiplier(meterNormalized)
-	local var = 1 + math.clamp(variance or 0, -0.03, 0.03)
-	local raw = pushPower * math.max(1, eggMultiplier) * mult * var
+-- Purely Strength + Timing Meter bonus studs (matching Throw Food For Animals)
+function SlopeMath.ComputeTargetDistance(pushPower: number, meterNormalized: number, variance: number?): number
+	local bonus = RollMeterMath.BonusStuds(meterNormalized)
+	local var = 1 + math.clamp(variance or 0, -0.02, 0.02)
+	local raw = (pushPower + bonus) * var
 	return math.clamp(raw, AreasConfig.StartGap, AreasConfig.TotalDistance)
 end
 
-function SlopeMath.SampleTrajectory(targetDistance: number, numSteps: number?, lateralOffset: number?): { { pos: Vector3, rotX: number } }
-	local steps = math.max(1, math.floor(numSteps or 60))
+-- Sub-linear flight/roll time curve from ProjectileMath: fast early rolls, max 6s down full mountain
+function SlopeMath.ComputeRollDuration(targetDistance: number): number
+	local throwCfg = GameConfig.Throw
+	local ratio = math.max(targetDistance, 1) / (throwCfg.FirstThrowDistance or 55)
+	local t = (throwCfg.BaseFlightTime or 1.6) * (ratio ^ (throwCfg.FlightTimeExponent or 0.585))
+	return math.clamp(t, 1.0, throwCfg.MaxFlightTime or 6.0)
+end
+
+function SlopeMath.SampleTrajectory(targetDistance: number, numSteps: number?, lateralOffset: number?): { { pos: Vector3, rotX: number, dist: number } }
+	local steps = math.max(1, math.floor(numSteps or 64))
 	local points = table.create(steps + 1)
 	local xOff = lateralOffset or 0
 	local spin = 0
 	for i = 0, steps do
 		local t = i / steps
-		-- Ease-out deceleration near end of roll
+		-- Smooth deceleration along the slope
 		local eased = 1 - (1 - t) * (1 - t)
 		local d = targetDistance * eased
 		local basePos, _ = SlopeMath.LogicalToWorld(d, xOff)
-		-- Gentle bounce hops early in the roll that settle smoothly into the landing spot
-		local hop = math.abs(math.sin(t * math.pi * 6)) * (1 - t) * 4.5
-		local pos = basePos + Vector3.new(0, 2.2 + hop, 0)
-		spin += (1 - t * 0.7) * 0.9
-		points[i + 1] = { pos = pos, rotX = spin }
+		-- Initial launch arc off summit ramp + damped slope bounces
+		local launchArc = if t < 0.16 then math.sin((t / 0.16) * math.pi) * 6.0 else 0
+		local bounce = math.abs(math.sin(t * math.pi * 5)) * ((1 - t) ^ 1.4) * 3.8
+		local pos = basePos + Vector3.new(0, 2.2 + launchArc + bounce, 0)
+		spin += (1 - t * 0.65) * 0.95
+		points[i + 1] = { pos = pos, rotX = spin, dist = d }
 	end
 	return points
 end

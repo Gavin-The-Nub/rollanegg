@@ -8,12 +8,19 @@ local function loadWithEnv(path: string, env: { [string]: any })
 	return Runner.loadLuau(path, env)
 end
 
-local configNames = { "GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig" }
+local configNames = { "GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig" }
 local configFolder: { [string]: any } = {}
 for _, n in ipairs(configNames) do
 	configFolder[n] = { Name = n, _path = "src/ReplicatedStorage/Config/" .. n .. ".luau" }
 end
 function configFolder:WaitForChild(name: string) return configFolder[name] end
+
+local sharedNames = { "Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat" }
+local sharedFolder: { [string]: any } = {}
+for _, n in ipairs(sharedNames) do
+	sharedFolder[n] = { Name = n, _path = "src/ReplicatedStorage/Shared/" .. n .. ".luau" }
+end
+function sharedFolder:WaitForChild(name: string) return sharedFolder[name] end
 
 local syncLog: { any } = {}
 local notifyLog: { any } = {}
@@ -25,18 +32,22 @@ function remotesFolder:WaitForChild(name: string) return (remotesFolder :: any)[
 
 local repStorage = {
 	Config = configFolder,
+	Shared = sharedFolder,
 	Remotes = remotesFolder,
 	WaitForChild = function(_, name: string)
 		if name == "Config" then return configFolder end
+		if name == "Shared" then return sharedFolder end
 		if name == "Remotes" then return remotesFolder end
 		return nil
 	end,
 }
+configFolder.Parent = repStorage
+sharedFolder.Parent = repStorage
 
 local function req(target: any)
 	if typeof(target) == "table" and target._path then
 		if cache[target._path] == nil then
-			local parent = if string.find(target._path, "/Config/") then configFolder else nil
+			local parent = if string.find(target._path, "/Config/") then configFolder else sharedFolder
 			cache[target._path] = loadWithEnv(target._path, {
 				script = { Name = target.Name, Parent = parent },
 				require = req,
@@ -135,12 +146,40 @@ Runner.assertEq(data.OwnedBar, 2, "OwnedBar = 2")
 local tooExpensiveStand = ShopService.BuyStand(fakePlayer, 3)
 Runner.assertEq(tooExpensiveStand.ok, false, "Rejects BuyStand when insufficient money")
 
--- TrainingService test (Steel Bar gives 2 XP/rep)
+-- TrainingService test (Steel Bar gives 2 XP/rep; Trail multiplies XP)
 local rep1 = TrainingService.TrainRep(fakePlayer)
 Runner.assertEq(rep1.ok, true, "First rep succeeds")
-Runner.assertEq(rep1.xpGained, 2, "Steel Bar gives 2 XP")
+Runner.assertEq(rep1.xpGained, 2, "Steel Bar with StarterTrail gives 2 XP")
 local repCooldown = TrainingService.TrainRep(fakePlayer)
 Runner.assertEq(repCooldown.ok, false, "Immediate second rep blocked by cooldown")
+
+-- BuyTrail & EquipTrail & SetThrowPower tests
+data.Money = 5000
+local badTrail = ShopService.BuyTrail(fakePlayer, "FakeTrail")
+Runner.assertEq(badTrail.ok, false, "Rejects unknown trail")
+local dupStarter = ShopService.BuyTrail(fakePlayer, "StarterTrail")
+Runner.assertEq(dupStarter.ok, false, "Rejects already-owned StarterTrail")
+local buyForestTrail = ShopService.BuyTrail(fakePlayer, "ForestTrail") -- costs 100, 1.25x
+Runner.assertEq(buyForestTrail.ok, true, "Buys ForestTrail")
+Runner.assertEq(data.EquippedTrail, "ForestTrail", "Auto-equips purchased trail")
+local buySavannaTrail = ShopService.BuyTrail(fakePlayer, "SavannaTrail") -- costs 1200, 1.6x
+Runner.assertEq(buySavannaTrail.ok, true, "Buys SavannaTrail")
+Runner.assertEq(data.EquippedTrail, "SavannaTrail", "Equips SavannaTrail")
+local equipBack = ShopService.EquipTrail(fakePlayer, "ForestTrail")
+Runner.assertEq(equipBack.ok, true, "Can re-equip owned ForestTrail")
+Runner.assertEq(data.EquippedTrail, "ForestTrail", "EquippedTrail updated to ForestTrail")
+
+TrainingService.ClearPlayer(fakePlayer)
+data.OwnedBar = 3 -- 4 XP/rep * 1.25x ForestTrail = 5 XP
+local repTrail = TrainingService.TrainRep(fakePlayer)
+Runner.assertEq(repTrail.ok, true, "Rep with ForestTrail succeeds")
+Runner.assertEq(repTrail.xpGained, 5, "4 * 1.25 = 5 XP with ForestTrail")
+
+local badPow = ShopService.SetThrowPower(fakePlayer, -10)
+Runner.assertEq(badPow.ok, false, "Rejects negative ThrowPower")
+local setPow = ShopService.SetThrowPower(fakePlayer, 10)
+Runner.assertEq(setPow.ok, true, "SetThrowPower clamps valid number")
+data.Money = 0
 
 -- UpgradeFence test
 local failFence = ShopService.UpgradeFence(fakePlayer)
@@ -169,7 +208,7 @@ local LevelConfig = req(configFolder.LevelConfig)
 data.OwnedBar = 10 -- Aqua Neon Bar gives 512 XP/rep
 local repLvl = TrainingService.TrainRep(fakePlayer)
 Runner.assertEq(repLvl.ok, true, "Rep after ClearPlayer succeeds")
-Runner.assertEq(repLvl.xpGained, 512, "Aqua Neon Bar gives 512 XP")
+Runner.assertEq(repLvl.xpGained, 640, "Aqua Neon Bar with ForestTrail (1.25x) gives 640 XP")
 Runner.assertEq(repLvl.leveledUp, true, "512 XP levels up from level 1")
 Runner.assertTrue((repLvl.newLevel :: number) > 1, "Level increased above 1")
 Runner.assertTrue((repLvl.newXp :: number) < LevelConfig.XpForLevel(repLvl.newLevel :: number), "Remaining XP < next level requirement")

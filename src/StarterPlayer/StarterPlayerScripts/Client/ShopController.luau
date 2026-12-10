@@ -5,80 +5,74 @@ local Workspace = game:GetService("Workspace")
 local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local EggsConfig = require(Config:WaitForChild("EggsConfig"))
+local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
 local StandsConfig = require(Config:WaitForChild("StandsConfig"))
 local FenceConfig = require(Config:WaitForChild("FenceConfig"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
+local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
-local ShopBuyEgg = Remotes:WaitForChild("Shop_BuyEgg") :: RemoteFunction
+local ShopBuyTrail = Remotes:WaitForChild("Shop_BuyTrail") :: RemoteFunction
+local ShopEquipTrail = Remotes:WaitForChild("Shop_EquipTrail") :: RemoteFunction
 local ShopBuyStand = Remotes:WaitForChild("Shop_BuyStand") :: RemoteFunction
 local PlotUpgradeFence = Remotes:WaitForChild("Plot_UpgradeFence") :: RemoteFunction
 
 local ShopController = {}
 
-function ShopController.Init(rootGui: ScreenGui): () -> ()
-	local panel = Instance.new("Frame")
-	panel.Size = UDim2.fromOffset(480, 390)
-	panel.Position = UDim2.new(0.5, -240, 0.5, -195)
-	panel.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
-	panel.Visible = false
-	panel.Parent = rootGui
-	local pc = Instance.new("UICorner")
-	pc.CornerRadius = UDim.new(0, 14)
-	pc.Parent = panel
+local function formatMult(mult: number): string
+	if mult >= 100 then
+		return string.format("%dx", math.floor(mult + 0.5))
+	end
+	local s = string.format("%.2f", mult):gsub("0+$", ""):gsub("%.$", "")
+	return s .. "x"
+end
 
-	local activeTab = "Eggs"
-	local ACTIVE_COLOR = Color3.fromRGB(65, 145, 235)
-	local INACTIVE_COLOR = Color3.fromRGB(50, 56, 72)
+function ShopController.Init(rootGui: ScreenGui): (string?) -> ()
+	local panel = UIStyle.ModalPanel(rootGui, "ShopModal", 520, 420, "SHOP")
 
-	local tabEggs = Instance.new("TextButton")
-	tabEggs.Size = UDim2.fromOffset(120, 34)
-	tabEggs.Position = UDim2.fromOffset(12, 10)
-	tabEggs.BackgroundColor3 = ACTIVE_COLOR
-	tabEggs.Font = Enum.Font.GothamBlack
-	tabEggs.TextColor3 = Color3.new(1, 1, 1)
-	tabEggs.Text = "Eggs"
-	tabEggs.Parent = panel
+	local activeTab = "Trails"
 
-	local tabBars = Instance.new("TextButton")
-	tabBars.Size = UDim2.fromOffset(140, 34)
-	tabBars.Position = UDim2.fromOffset(140, 10)
-	tabBars.BackgroundColor3 = INACTIVE_COLOR
-	tabBars.Font = Enum.Font.GothamBlack
-	tabBars.TextColor3 = Color3.new(1, 1, 1)
-	tabBars.Text = "Training Bars"
-	tabBars.Parent = panel
+	local function makeTabBtn(text: string, xOffset: number, width: number): (TextButton, UIGradient)
+		local btn = UIStyle.GlossButton({
+			Parent = panel,
+			Text = text,
+			Size = UDim2.fromOffset(width, 34),
+			Position = UDim2.fromOffset(xOffset, 64),
+			TopColor = UIStyle.Colors.BlueA,
+			BottomColor = UIStyle.Colors.BlueB,
+			Corner = 10,
+			Stroke = 3,
+			TextStroke = 2,
+			ZIndex = 42,
+		})
+		local grad = btn:FindFirstChildOfClass("UIGradient") :: UIGradient
+		return btn, grad
+	end
 
-	local tabPlot = Instance.new("TextButton")
-	tabPlot.Size = UDim2.fromOffset(120, 34)
-	tabPlot.Position = UDim2.fromOffset(288, 10)
-	tabPlot.BackgroundColor3 = INACTIVE_COLOR
-	tabPlot.Font = Enum.Font.GothamBlack
-	tabPlot.TextColor3 = Color3.new(1, 1, 1)
-	tabPlot.Text = "Plot Slots"
-	tabPlot.Parent = panel
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.fromOffset(36, 34)
-	closeBtn.Position = UDim2.new(1, -46, 0, 10)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 60)
-	closeBtn.Font = Enum.Font.GothamBlack
-	closeBtn.TextColor3 = Color3.new(1, 1, 1)
-	closeBtn.Text = "X"
-	closeBtn.Parent = panel
-	closeBtn.MouseButton1Click:Connect(function() panel.Visible = false end)
+	local tabTrails, gradTrails = makeTabBtn("Trails", 14, 148)
+	local tabBars, gradBars = makeTabBtn("Training Bars", 172, 166)
+	local tabPlot, gradPlot = makeTabBtn("Plot Slots", 348, 158)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -24, 1, -64)
-	scroll.Position = UDim2.fromOffset(12, 54)
+	scroll.Size = UDim2.new(1, -28, 1, -118)
+	scroll.Position = UDim2.fromOffset(14, 106)
 	scroll.BackgroundTransparency = 1
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.ScrollBarThickness = 6
+	scroll.ZIndex = 41
 	scroll.Parent = panel
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 6)
+	layout.Padding = UDim.new(0, 8)
 	layout.Parent = scroll
+
+	local function setTabActive(grad: UIGradient, isActive: boolean)
+		if isActive then
+			grad.Color = ColorSequence.new(UIStyle.Colors.BlueA, UIStyle.Colors.BlueB)
+		else
+			grad.Color = ColorSequence.new(UIStyle.Colors.GrayA, UIStyle.Colors.GrayB)
+		end
+	end
 
 	local function notifyIfError(res: any, fallback: string): boolean
 		if res and res.ok then
@@ -89,44 +83,107 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 	end
 
 	local function render()
-		tabEggs.BackgroundColor3 = if activeTab == "Eggs" then ACTIVE_COLOR else INACTIVE_COLOR
-		tabBars.BackgroundColor3 = if activeTab == "Bars" then ACTIVE_COLOR else INACTIVE_COLOR
-		tabPlot.BackgroundColor3 = if activeTab == "Plot" then ACTIVE_COLOR else INACTIVE_COLOR
+		setTabActive(gradTrails, activeTab == "Trails")
+		setTabActive(gradBars, activeTab == "Bars")
+		setTabActive(gradPlot, activeTab == "Plot")
 
 		for _, ch in ipairs(scroll:GetChildren()) do
-			if ch:IsA("Frame") then ch:Destroy() end
+			if ch:IsA("Frame") then
+				ch:Destroy()
+			end
 		end
-		if activeTab == "Eggs" then
-			for _, egg in ipairs(EggsConfig.List) do
+
+		if activeTab == "Trails" then
+			local ownedMap = ClientState.Data.OwnedTrails or {}
+			local equippedId = ClientState.Data.EquippedTrail or "StarterTrail"
+			local money = ClientState.Data.Money or 0
+			for _, trail in ipairs(TrailsConfig.List) do
+				local isOwned = ownedMap[trail.Id] == true
+				local isEquipped = equippedId == trail.Id
+
 				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -8, 0, 50)
-				row.BackgroundColor3 = Color3.fromRGB(34, 40, 56)
+				row.Size = UDim2.new(1, -10, 0, 62)
+				row.BackgroundColor3 = Color3.new(1, 1, 1)
+				row.ZIndex = 42
 				row.Parent = scroll
+				UIStyle.Corner(row, 12)
+				UIStyle.Stroke(row, if isEquipped then 3.5 else 2.5, if isEquipped then Color3.fromRGB(115, 255, 115) else UIStyle.Colors.StrokeDark)
+				UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
 
-				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.new(0.7, 0, 1, 0)
-				lbl.Position = UDim2.fromOffset(8, 0)
-				lbl.BackgroundTransparency = 1
-				lbl.Font = Enum.Font.GothamBold
-				lbl.TextColor3 = egg.Color
-				lbl.TextScaled = true
-				lbl.TextXAlignment = Enum.TextXAlignment.Left
-				lbl.Text = ("%s (%.2fx Dist, +%d%% Luck)"):format(egg.Name, egg.PowerMultiplier, math.floor(egg.LuckBonus * 100))
-				lbl.Parent = row
+				-- Trail color ribbon preview
+				local swatch = Instance.new("Frame")
+				swatch.Size = UDim2.fromOffset(48, 48)
+				swatch.Position = UDim2.fromOffset(8, 7)
+				swatch.BackgroundColor3 = Color3.new(1, 1, 1)
+				swatch.ZIndex = 43
+				swatch.Parent = row
+				UIStyle.Corner(swatch, 10)
+				UIStyle.Stroke(swatch, 2)
+				UIStyle.Gradient(swatch, trail.ColorA, trail.ColorB, 45)
 
-				local buyBtn = Instance.new("TextButton")
-				buyBtn.Size = UDim2.new(0.26, 0, 0.78, 0)
-				buyBtn.Position = UDim2.new(0.72, 0, 0.11, 0)
-				buyBtn.BackgroundColor3 = Color3.fromRGB(55, 175, 95)
-				buyBtn.Font = Enum.Font.GothamBlack
-				buyBtn.TextColor3 = Color3.new(1, 1, 1)
-				buyBtn.TextScaled = true
-				buyBtn.Text = "$" .. NumberFormat.Format(egg.Price)
-				buyBtn.Parent = row
-				buyBtn.MouseButton1Click:Connect(function()
-					local res = ShopBuyEgg:InvokeServer(egg.Id, 1)
-					if not notifyIfError(res, "Purchase failed") then
-						ClientState.SelectEgg(egg.Id)
+				UIStyle.Text({
+					Parent = row,
+					Text = trail.Name,
+					Size = UDim2.new(0.54, 0, 0.44, 0),
+					Position = UDim2.fromOffset(66, 6),
+					Color = trail.ColorA,
+					AlignX = Enum.TextXAlignment.Left,
+					StrokeThickness = 2.5,
+					ZIndex = 43,
+				})
+				UIStyle.Text({
+					Parent = row,
+					Text = ("%s Training XP"):format(formatMult(trail.XpMultiplier)),
+					Size = UDim2.new(0.54, 0, 0.34, 0),
+					Position = UDim2.fromOffset(66, 34),
+					Color = Color3.fromRGB(120, 235, 255),
+					AlignX = Enum.TextXAlignment.Left,
+					StrokeThickness = 2,
+					ZIndex = 43,
+				})
+
+				local btnText: string
+				local topCol: Color3
+				local botCol: Color3
+				if isEquipped then
+					btnText = "EQUIPPED"
+					topCol = UIStyle.Colors.GrayA
+					botCol = UIStyle.Colors.GrayB
+				elseif isOwned then
+					btnText = "EQUIP"
+					topCol = UIStyle.Colors.BlueA
+					botCol = UIStyle.Colors.BlueB
+				elseif money >= trail.Price then
+					btnText = "$" .. NumberFormat.Format(trail.Price)
+					topCol = UIStyle.Colors.GreenA
+					botCol = UIStyle.Colors.GreenB
+				else
+					btnText = "$" .. NumberFormat.Format(trail.Price)
+					topCol = UIStyle.Colors.RedA
+					botCol = UIStyle.Colors.RedB
+				end
+
+				local actionBtn = UIStyle.GlossButton({
+					Parent = row,
+					Text = btnText,
+					Size = UDim2.new(0.25, 0, 0.72, 0),
+					Position = UDim2.new(0.73, 0, 0.14, 0),
+					TopColor = topCol,
+					BottomColor = botCol,
+					Corner = 10,
+					Stroke = 2.5,
+					ZIndex = 43,
+				})
+				actionBtn.MouseButton1Click:Connect(function()
+					if isEquipped then
+						return
+					end
+					if isOwned then
+						local res = ShopEquipTrail:InvokeServer(trail.Id)
+						notifyIfError(res, "Could not equip trail")
+					else
+						local res = ShopBuyTrail:InvokeServer(trail.Id)
+						notifyIfError(res, "Purchase failed")
 					end
 				end)
 			end
@@ -134,30 +191,36 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 			local owned = ClientState.Data.OwnedBar or 1
 			for idx, stand in ipairs(StandsConfig.List) do
 				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -8, 0, 44)
-				row.BackgroundColor3 = Color3.fromRGB(34, 40, 56)
+				row.Size = UDim2.new(1, -10, 0, 52)
+				row.BackgroundColor3 = Color3.new(1, 1, 1)
+				row.ZIndex = 42
 				row.Parent = scroll
+				UIStyle.Corner(row, 12)
+				UIStyle.Stroke(row, 2.5)
+				UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
 
-				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.new(0.7, 0, 1, 0)
-				lbl.Position = UDim2.fromOffset(8, 0)
-				lbl.BackgroundTransparency = 1
-				lbl.Font = Enum.Font.GothamBold
-				lbl.TextColor3 = Color3.new(1, 1, 1)
-				lbl.TextScaled = true
-				lbl.TextXAlignment = Enum.TextXAlignment.Left
-				lbl.Text = ("%s (+%s XP/rep)"):format(stand.Name, NumberFormat.Format(stand.XpPerRep))
-				lbl.Parent = row
+				UIStyle.Text({
+					Parent = row,
+					Text = ("%s  (+%s XP/rep)"):format(stand.Name, NumberFormat.Format(stand.XpPerRep)),
+					Size = UDim2.new(0.68, 0, 0.8, 0),
+					Position = UDim2.fromOffset(12, 5),
+					AlignX = Enum.TextXAlignment.Left,
+					StrokeThickness = 2.5,
+					ZIndex = 43,
+				})
 
-				local buyBtn = Instance.new("TextButton")
-				buyBtn.Size = UDim2.new(0.26, 0, 0.78, 0)
-				buyBtn.Position = UDim2.new(0.72, 0, 0.11, 0)
-				buyBtn.BackgroundColor3 = if owned >= idx then Color3.fromRGB(90, 96, 110) else Color3.fromRGB(55, 175, 95)
-				buyBtn.Font = Enum.Font.GothamBlack
-				buyBtn.TextColor3 = Color3.new(1, 1, 1)
-				buyBtn.TextScaled = true
-				buyBtn.Text = if owned >= idx then "OWNED" else ("$" .. NumberFormat.Format(stand.Price))
-				buyBtn.Parent = row
+				local isOwned = owned >= idx
+				local buyBtn = UIStyle.GlossButton({
+					Parent = row,
+					Text = if isOwned then "OWNED" else ("$" .. NumberFormat.Format(stand.Price)),
+					Size = UDim2.new(0.25, 0, 0.74, 0),
+					Position = UDim2.new(0.73, 0, 0.13, 0),
+					TopColor = if isOwned then UIStyle.Colors.GrayA else UIStyle.Colors.GreenA,
+					BottomColor = if isOwned then UIStyle.Colors.GrayB else UIStyle.Colors.GreenB,
+					Corner = 10,
+					Stroke = 2.5,
+					ZIndex = 43,
+				})
 				buyBtn.MouseButton1Click:Connect(function()
 					if owned >= idx then
 						return
@@ -170,29 +233,35 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 			local curLvl = ClientState.Data.FenceLevel or 0
 			local nextUpg = FenceConfig.Get(curLvl + 1)
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, -8, 0, 70)
-			row.BackgroundColor3 = Color3.fromRGB(34, 40, 56)
+			row.Size = UDim2.new(1, -10, 0, 82)
+			row.BackgroundColor3 = Color3.new(1, 1, 1)
+			row.ZIndex = 42
 			row.Parent = scroll
+			UIStyle.Corner(row, 12)
+			UIStyle.Stroke(row, 2.5)
+			UIStyle.Gradient(row, UIStyle.Colors.CardA, UIStyle.Colors.CardB, 90)
 
-			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.new(0.68, 0, 1, 0)
-			lbl.Position = UDim2.fromOffset(8, 0)
-			lbl.BackgroundTransparency = 1
-			lbl.Font = Enum.Font.GothamBold
-			lbl.TextColor3 = Color3.new(1, 1, 1)
-			lbl.TextScaled = true
-			lbl.Text = if nextUpg then ("Upgrade Plot to %d Pet Slots"):format(nextUpg.Slots) else "Plot Maxed!"
-			lbl.Parent = row
+			UIStyle.Text({
+				Parent = row,
+				Text = if nextUpg then ("Upgrade Plot to %d Pet Slots"):format(nextUpg.Slots) else "Plot Slots Maxed!",
+				Size = UDim2.new(0.64, 0, 0.78, 0),
+				Position = UDim2.fromOffset(14, 9),
+				AlignX = Enum.TextXAlignment.Left,
+				StrokeThickness = 2.5,
+				ZIndex = 43,
+			})
 
-			local buyBtn = Instance.new("TextButton")
-			buyBtn.Size = UDim2.new(0.28, 0, 0.72, 0)
-			buyBtn.Position = UDim2.new(0.7, 0, 0.14, 0)
-			buyBtn.BackgroundColor3 = if nextUpg then Color3.fromRGB(55, 175, 95) else Color3.fromRGB(90, 96, 110)
-			buyBtn.Font = Enum.Font.GothamBlack
-			buyBtn.TextColor3 = Color3.new(1, 1, 1)
-			buyBtn.TextScaled = true
-			buyBtn.Text = if nextUpg then ("$" .. NumberFormat.Format(nextUpg.Price)) else "MAX"
-			buyBtn.Parent = row
+			local buyBtn = UIStyle.GlossButton({
+				Parent = row,
+				Text = if nextUpg then ("$" .. NumberFormat.Format(nextUpg.Price)) else "MAX",
+				Size = UDim2.new(0.28, 0, 0.68, 0),
+				Position = UDim2.new(0.7, 0, 0.16, 0),
+				TopColor = if nextUpg then UIStyle.Colors.GreenA else UIStyle.Colors.GrayA,
+				BottomColor = if nextUpg then UIStyle.Colors.GreenB else UIStyle.Colors.GrayB,
+				Corner = 10,
+				Stroke = 2.5,
+				ZIndex = 43,
+			})
 			buyBtn.MouseButton1Click:Connect(function()
 				if nextUpg == nil then
 					return
@@ -203,10 +272,23 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 		end
 	end
 
-	tabEggs.MouseButton1Click:Connect(function() activeTab = "Eggs"; render() end)
-	tabBars.MouseButton1Click:Connect(function() activeTab = "Bars"; render() end)
-	tabPlot.MouseButton1Click:Connect(function() activeTab = "Plot"; render() end)
-	ClientState.OnChanged(function() if panel.Visible then render() end end)
+	tabTrails.MouseButton1Click:Connect(function()
+		activeTab = "Trails"
+		render()
+	end)
+	tabBars.MouseButton1Click:Connect(function()
+		activeTab = "Bars"
+		render()
+	end)
+	tabPlot.MouseButton1Click:Connect(function()
+		activeTab = "Plot"
+		render()
+	end)
+	ClientState.OnChanged(function()
+		if panel.Visible then
+			render()
+		end
+	end)
 
 	task.spawn(function()
 		local shopModel = Workspace:WaitForChild("Shop", 10)
@@ -221,9 +303,17 @@ function ShopController.Init(rootGui: ScreenGui): () -> ()
 		end
 	end)
 
-	return function()
+	return function(forceTab: string?)
+		if forceTab then
+			activeTab = forceTab
+			panel.Visible = true
+			render()
+			return
+		end
 		panel.Visible = not panel.Visible
-		if panel.Visible then render() end
+		if panel.Visible then
+			render()
+		end
 	end
 end
 

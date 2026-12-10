@@ -38,6 +38,12 @@ local function makeDefaultProfile()
 		Xp = 0,
 		OwnedBar = 1,
 		FenceLevel = 0,
+		OwnedTrails = {
+			[GameConfig.DefaultTrailId] = true,
+		},
+		EquippedTrail = GameConfig.DefaultTrailId,
+		ThrowPower = 0,
+		RecentPets = {},
 		EggInventory = deepCopy(GameConfig.StartingEggs),
 		PetInventory = {}, -- { [uid] = petRecord }
 		PlacedPets = {}, -- { [padIndexString] = uid }
@@ -54,6 +60,12 @@ local function reconcile(saved: any)
 		if saved[k] == nil or typeof(saved[k]) ~= typeof(defaultVal) then
 			saved[k] = deepCopy(defaultVal)
 		end
+	end
+	if saved.OwnedTrails[GameConfig.DefaultTrailId] ~= true then
+		saved.OwnedTrails[GameConfig.DefaultTrailId] = true
+	end
+	if typeof(saved.EquippedTrail) ~= "string" or saved.OwnedTrails[saved.EquippedTrail] ~= true then
+		saved.EquippedTrail = GameConfig.DefaultTrailId
 	end
 	return saved
 end
@@ -81,6 +93,9 @@ function PlayerDataService.LoadPlayer(player: Player)
 	loadSucceeded[player.UserId] = ok
 	local profile = reconcile(loaded)
 	profiles[player.UserId] = profile
+	if typeof((player :: any).SetAttribute) == "function" then
+		player:SetAttribute("EquippedTrail", profile.EquippedTrail)
+	end
 	return profile
 end
 

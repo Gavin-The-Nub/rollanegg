@@ -62,6 +62,14 @@ def set_prop(item: ET.Element, tag: str, name: str, text: str | None = None) -> 
     return el
 
 
+def strip_neon(node: ET.Element, replacement_material: int = 256) -> None:
+    """Replace any Neon Material (288) on descendant BaseParts with replacement_material."""
+    for props in node.iter("Properties"):
+        for prop in props:
+            if prop.tag == "token" and prop.attrib.get("name") == "Material" and prop.text == "288":
+                prop.text = str(replacement_material)
+
+
 def add_bool(props: ET.Element, name: str, val: bool):
     el = ET.SubElement(props, "bool", {"name": name})
     el.text = "true" if val else "false"
@@ -113,22 +121,41 @@ def add_udim2(props: ET.Element, name: str, xs: float, xo: int, ys: float, yo: i
     ET.SubElement(el, "YO").text = str(yo)
 
 
-def add_cframe(props: ET.Element, name: str, x: float, y: float, z: float, pitch_rad: float = 0.0, yaw_rad: float = 0.0):
+def add_cframe(
+    props: ET.Element,
+    name: str,
+    x: float,
+    y: float,
+    z: float,
+    pitch_rad: float = 0.0,
+    yaw_rad: float = 0.0,
+    pitch_first: bool = False,
+):
     el = ET.SubElement(props, "CoordinateFrame", {"name": name})
     ET.SubElement(el, "X").text = f"{x:.4f}"
     ET.SubElement(el, "Y").text = f"{y:.4f}"
     ET.SubElement(el, "Z").text = f"{z:.4f}"
     cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
     cp, sp = math.cos(pitch_rad), math.sin(pitch_rad)
-    ET.SubElement(el, "R00").text = f"{cy:.6f}"
-    ET.SubElement(el, "R01").text = f"{sy * sp:.6f}"
-    ET.SubElement(el, "R02").text = f"{sy * cp:.6f}"
-    ET.SubElement(el, "R10").text = "0"
-    ET.SubElement(el, "R11").text = f"{cp:.6f}"
-    ET.SubElement(el, "R12").text = f"{-sp:.6f}"
-    ET.SubElement(el, "R20").text = f"{-sy:.6f}"
-    ET.SubElement(el, "R21").text = f"{cy * sp:.6f}"
-    ET.SubElement(el, "R22").text = f"{cy * cp:.6f}"
+    if pitch_first:
+        # R = Rx(pitch) * Ry(yaw) so sloped east/west walls stay parallel to the mountain slope
+        r00, r01, r02 = cy, 0.0, sy
+        r10, r11, r12 = sp * sy, cp, -sp * cy
+        r20, r21, r22 = -cp * sy, sp, cp * cy
+    else:
+        # R = Ry(yaw) * Rx(pitch)
+        r00, r01, r02 = cy, sy * sp, sy * cp
+        r10, r11, r12 = 0.0, cp, -sp
+        r20, r21, r22 = -sy, cy * sp, cy * cp
+    ET.SubElement(el, "R00").text = f"{r00:.6f}"
+    ET.SubElement(el, "R01").text = f"{r01:.6f}"
+    ET.SubElement(el, "R02").text = f"{r02:.6f}"
+    ET.SubElement(el, "R10").text = f"{r10:.6f}"
+    ET.SubElement(el, "R11").text = f"{r11:.6f}"
+    ET.SubElement(el, "R12").text = f"{r12:.6f}"
+    ET.SubElement(el, "R20").text = f"{r20:.6f}"
+    ET.SubElement(el, "R21").text = f"{r21:.6f}"
+    ET.SubElement(el, "R22").text = f"{r22:.6f}"
 
 
 def make_part(
@@ -549,19 +576,19 @@ def build_late_zone_props(area: dict) -> ET.Element:
             prop_m, _ = make_item("Model", f"{key}_Prop_{i}_{'L' if side < 0 else 'R'}")
             if key == "HarvestFields":
                 prop_m.append(make_part("Post", (2.4, 14, 2.4), (px, py + 5.5, pz), (95, 62, 35), material=512, can_collide=False))
-                prop_m.append(make_part("Pumpkin", (6.0, 5.2, 6.0), (px, py + 14.0, pz), (255, 140, 30), material=288, can_collide=False, shape=0))
+                prop_m.append(make_part("Pumpkin", (6.0, 5.2, 6.0), (px, py + 14.0, pz), (255, 140, 30), material=256, can_collide=False, shape=0))
             elif key == "PhantomHarbor":
                 prop_m.append(make_part("Piling", (2.6, 16, 2.6), (px, py + 6.5, pz), (55, 68, 78), material=512, can_collide=False))
-                prop_m.append(make_part("Lantern", (3.6, 4.4, 3.6), (px, py + 16.0, pz), (80, 245, 225), material=288, can_collide=False))
+                prop_m.append(make_part("Lantern", (3.6, 4.4, 3.6), (px, py + 16.0, pz), (80, 245, 225), material=256, can_collide=False))
             elif key == "NuclearWasteland":
                 prop_m.append(make_part("Barrel", (5.5, 9.0, 5.5), (px, py + 3.5, pz), (45, 52, 48), material=1088, can_collide=False, shape=2))
-                prop_m.append(make_part("CoreGlow", (4.0, 2.5, 4.0), (px, py + 9.0, pz), (140, 255, 55), material=288, can_collide=False))
+                prop_m.append(make_part("CoreGlow", (4.0, 2.5, 4.0), (px, py + 9.0, pz), (140, 255, 55), material=256, can_collide=False))
             elif key == "CursedCarnival":
                 prop_m.append(make_part("StripePost", (3.0, 18, 3.0), (px, py + 7.5, pz), (170, 35, 130), material=256, can_collide=False))
-                prop_m.append(make_part("Spire", (5.5, 5.5, 5.5), (px, py + 18.0, pz), (255, 210, 75), material=288, can_collide=False))
+                prop_m.append(make_part("Spire", (5.5, 5.5, 5.5), (px, py + 18.0, pz), (255, 210, 75), material=256, can_collide=False))
             else:  # EclipseKingdom
                 prop_m.append(make_part("Obelisk", (4.5, 24, 4.5), (px, py + 10.5, pz), (35, 32, 48), material=800, can_collide=False))
-                prop_m.append(make_part("SunOrb", (6.5, 6.5, 6.5), (px, py + 25.5, pz), col, material=288, can_collide=False, shape=0))
+                prop_m.append(make_part("SunOrb", (6.5, 6.5, 6.5), (px, py + 25.5, pz), col, material=256, can_collide=False, shape=0))
             folder.append(prop_m)
     return folder
 
@@ -638,6 +665,88 @@ def extract_biome_props(ref: ReferencePlace, area: dict, used_md5: set[str]) -> 
     return out_folder
 
 
+LATE_ZONE_WALL_COLORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
+    "HarvestFields": ((105, 72, 42), (235, 145, 40)),
+    "PhantomHarbor": ((62, 74, 86), (70, 225, 210)),
+    "NuclearWasteland": ((72, 78, 68), (145, 255, 55)),
+    "CursedCarnival": ((92, 54, 78), (220, 60, 175)),
+    "EclipseKingdom": ((42, 36, 58), (255, 215, 70)),
+}
+
+
+def find_biome_wall_template(ref: ReferencePlace, biome_key: str) -> ET.Element | None:
+    """Return a West-side Wall (+ GrassTop child) template from a reference biome's WallSegments."""
+    biomes = find_child(ref.ws, "Biomes")
+    if biomes is None:
+        return None
+    biome = find_child(biomes, biome_key)
+    if biome is None:
+        return None
+    wsegs = find_child(biome, "WallSegments")
+    if wsegs is None:
+        return None
+    for seg in wsegs:
+        if seg.tag != "Item":
+            continue
+        for ch in seg:
+            if ch.tag == "Item" and get_name(ch) == "Wall":
+                cf = read_cf(ch)
+                sz = read_vec3(ch, "size")
+                gt = next((c for c in ch if c.tag == "Item" and c.attrib.get("class") == "UnionOperation"), None)
+                if cf and sz and gt is not None and sz[0] < 40.0 and cf[3] > 0.9 and cf[11] > 0.9:
+                    return ch
+    return None
+
+
+def make_wall_block(
+    ref: ReferencePlace,
+    used_md5: set[str],
+    template_wall: ET.Element,
+    name: str,
+    center_pos: tuple[float, float, float],
+    wall_size: tuple[float, float, float],
+    pitch_rad: float = 0.0,
+    yaw_rad: float = 0.0,
+    grass_overhang: float = 1.0,
+    grass_height: float = 12.0,
+    wall_color: tuple[int, int, int] | None = None,
+    grass_color: tuple[int, int, int] | None = None,
+    can_collide: bool = True,
+) -> ET.Element:
+    """Clone a reference Wall + GrassTop pair, resize it, orient with Rx(pitch)*Ry(yaw), and optionally tint."""
+    wall = ref.clone(template_wall, used_md5)
+    set_prop(wall, "string", "Name", name)
+    set_prop(wall, "bool", "Anchored", "true")
+    set_prop(wall, "bool", "CanCollide", "true" if can_collide else "false")
+    write_vec3(wall, "size", wall_size)
+    if wall_color is not None:
+        set_prop(wall, "Color3uint8", "Color3uint8", color3uint8_val(*wall_color))
+
+    cp, sp = math.cos(pitch_rad), math.sin(pitch_rad)
+    cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
+    # R = Rx(pitch) * Ry(yaw)
+    r00, r01, r02 = cy, 0.0, sy
+    r10, r11, r12 = sp * sy, cp, -sp * cy
+    r20, r21, r22 = -cp * sy, sp, cp * cy
+    write_cf(wall, [center_pos[0], center_pos[1], center_pos[2], r00, r01, r02, r10, r11, r12, r20, r21, r22])
+
+    tx, hy, lz = wall_size
+    gt = next((c for c in wall if c.tag == "Item" and c.attrib.get("class") == "UnionOperation"), None)
+    if gt is not None:
+        set_prop(gt, "bool", "Anchored", "true")
+        set_prop(gt, "bool", "CanCollide", "true" if can_collide else "false")
+        write_vec3(gt, "size", (tx + grass_overhang, grass_height, lz))
+        if grass_color is not None:
+            set_prop(gt, "bool", "UsePartColor", "true")
+            set_prop(gt, "Color3uint8", "Color3uint8", color3uint8_val(*grass_color))
+        lx, ly, lz_off = grass_overhang * 0.5, hy * 0.5 - 2.0, 0.0
+        gx = center_pos[0] + r00 * lx + r01 * ly + r02 * lz_off
+        gy = center_pos[1] + r10 * lx + r11 * ly + r12 * lz_off
+        gz = center_pos[2] + r20 * lx + r21 * ly + r22 * lz_off
+        write_cf(gt, [gx, gy, gz, r00, r01, r02, r10, r11, r12, r20, r21, r22])
+    return wall
+
+
 def build():
     global _ref_counter
     _ref_counter = 0
@@ -651,12 +760,61 @@ def build():
     add_bool(ws_props, "StreamingEnabled", False)
     root.append(ws)
 
+    forest_wall_tpl = find_biome_wall_template(ref, "Forest")
+    desert_wall_tpl = find_biome_wall_template(ref, "Desert")
+    recolor_wall_tpl = desert_wall_tpl if desert_wall_tpl is not None else forest_wall_tpl
+
     # Summit Plaza (Y = 1450, Z = -75..85)
     summit, _ = make_item("Model", "SummitPlaza")
-    summit.append(make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (90, 130, 88), material=1280))
+    summit_deck = make_part("SummitDeck", (240, 12, 160), (0, 1444, 5), (58, 217, 0), material=256)
+    ref_lobby = find_child(ref.ws, "Lobby")
+    ref_grass = find_child(ref_lobby, "Grass") if ref_lobby is not None else None
+    if ref_grass is not None:
+        for ch in ref_grass:
+            if ch.tag == "Item" and ch.attrib.get("class") == "Texture":
+                summit_deck.append(ref.clone(ch, used_md5))
+    summit.append(summit_deck)
     summit.append(make_part("MountainCore", (260, 1438, 260), (0, 719, 55), (85, 85, 95), material=800))
-    summit.append(make_part("CurbWest", (95, 1.5, 2), (-72, 1450.75, -74), (160, 165, 175)))
-    summit.append(make_part("CurbEast", (95, 1.5, 2), (72, 1450.75, -74), (160, 165, 175)))
+    summit.append(make_part("CurbWest", (79, 1.5, 2), (-55.5, 1450.75, -74), (160, 165, 175)))
+    summit.append(make_part("CurbEast", (79, 1.5, 2), (55.5, 1450.75, -74), (160, 165, 175)))
+
+    if forest_wall_tpl is not None:
+        summit_walls, _ = make_item("Folder", "SummitWalls")
+        # West & East perimeter walls (X = -170..-120 and +120..+170, Z = -75..+135)
+        for side, yaw in ((-1, 0.0), (1, math.pi)):
+            seg_len = 30.0
+            for i in range(7):
+                zc = -75.0 + (i + 0.5) * seg_len
+                summit_walls.append(
+                    make_wall_block(
+                        ref, used_md5, forest_wall_tpl,
+                        f"Wall_{'W' if side < 0 else 'E'}_{i + 1}",
+                        (side * 145.0, 1459.5, zc), (50.0, 27.0, seg_len),
+                        yaw_rad=yaw,
+                    )
+                )
+        # Back perimeter wall (X = -120..+120, Z = +85..+135)
+        for i in range(8):
+            xc = -120.0 + (i + 0.5) * 30.0
+            summit_walls.append(
+                make_wall_block(
+                    ref, used_md5, forest_wall_tpl,
+                    f"Wall_Back_{i + 1}",
+                    (xc, 1459.5, 110.0), (50.0, 27.0, 30.0),
+                    yaw_rad=math.pi * 0.5,
+                )
+            )
+        # Front wing walls framing the mountain vista opening (X = -120..-95 and +95..+120, Z = -75..-59)
+        for side in (-1, 1):
+            summit_walls.append(
+                make_wall_block(
+                    ref, used_md5, forest_wall_tpl,
+                    f"Wall_Front_{'W' if side < 0 else 'E'}",
+                    (side * 107.5, 1459.5, -67.0), (16.0, 27.0, 25.0),
+                    yaw_rad=-math.pi * 0.5,
+                )
+            )
+        summit.append(summit_walls)
     ws.append(summit)
 
     spawn = make_spawn_location("SummitSpawn", (12, 1, 12), (0, 1450.5, -25), (120, 220, 255), transparency=0.4)
@@ -664,21 +822,20 @@ def build():
 
     # Launch Ramp dead-center at rim facing -Z
     ramp, _ = make_item("Model", "LaunchRamp")
-    pad = make_part("LaunchPad", (26, 2, 24), (0, 1450.5, -65), (255, 165, 45), material=288)
+    pad = make_part("LaunchPad", (26, 2, 24), (0, 1450.5, -65), (255, 165, 45), material=256)
     pad.append(make_prompt("RollPrompt", "Roll Egg", "Launch Ramp", 16.0))
-    pad.append(make_billboard("ROLL EGG HERE!", (255, 220, 90), 8.0))
     ramp.append(pad)
-    ramp.append(make_part("RampRailWest", (2.2, 4.5, 24), (-14, 1452.25, -65), (255, 195, 65), material=288))
-    ramp.append(make_part("RampRailEast", (2.2, 4.5, 24), (14, 1452.25, -65), (255, 195, 65), material=288))
-    ramp.append(make_part("PylonWest", (4, 12, 4), (-14, 1456, -74), (255, 140, 40), material=288))
-    ramp.append(make_part("PylonEast", (4, 12, 4), (14, 1456, -74), (255, 140, 40), material=288))
+    ramp.append(make_part("RampRailWest", (2.2, 4.5, 24), (-14, 1452.25, -65), (255, 195, 65), material=256))
+    ramp.append(make_part("RampRailEast", (2.2, 4.5, 24), (14, 1452.25, -65), (255, 195, 65), material=256))
+    ramp.append(make_part("PylonWest", (4, 12, 4), (-14, 1456, -74), (255, 140, 40), material=256))
+    ramp.append(make_part("PylonEast", (4, 12, 4), (14, 1456, -74), (255, 140, 40), material=256))
     ws.append(ramp)
 
     # Shop on west summit flank (upgraded with FoodShop pavilion)
     shop, _ = make_item("Model", "Shop")
-    shop_base = make_part("ShopCounter", (16, 0.8, 10), (-78, 1450.4, -45), (50, 155, 95), transparency=0.75)
-    shop_base.append(make_prompt("ShopPrompt", "Open Shop", "Egg & Gear Shop", 18.0))
-    shop_base.append(make_billboard("EGG & GEAR SHOP", (120, 255, 145), 14.0))
+    shop_base = make_part("ShopCounter", (16, 0.8, 10), (-78, 1450.4, -40), (50, 155, 95), transparency=0.75)
+    shop_base.append(make_prompt("ShopPrompt", "Open Shop", "Trails & Gear Shop", 18.0))
+    shop_base.append(make_billboard("TRAILS & GEAR SHOP", (120, 255, 145), 14.0))
     shop.append(shop_base)
 
     pt_folder = find_child(ref.rep, "PlotTemplates")
@@ -698,7 +855,7 @@ def build():
                 transform_subtree(
                     food_shop,
                     src_origin=(fcx, fb[2], fcz),
-                    dst_origin=(-78.0, 1450.0, -45.0),
+                    dst_origin=(-78.0, 1450.0, -40.0),
                     yaw_rad=-math.pi * 0.5,
                     scale_xyz=(1.45, 1.35, 1.45),
                     force_anchored=True,
@@ -712,15 +869,14 @@ def build():
     station_specs = ((1, 62, "1"), (2, 82, "10"), (3, 102, "25"))
     for idx, x, stand_name in station_specs:
         st_model, _ = make_item("Model", f"Station_{idx}")
-        st_pad = make_part("Pad", (12, 1.2, 10), (x, 1450.6, -48), (65, 145, 240))
+        st_pad = make_part("Pad", (12, 1.2, 10), (x, 1450.6, -42), (65, 145, 240))
         st_pad.append(make_prompt("TrainPrompt", "Train Push Power", f"Training Stand #{idx}", 14.0))
-        if idx == 2:
-            st_pad.append(make_billboard("TRAIN POWER", (120, 215, 255), 11.0))
         st_model.append(st_pad)
         if stands_folder is not None:
             stand_src = find_child(stands_folder, stand_name)
             if stand_src is not None:
                 stand_clone = ref.clone(stand_src, used_md5)
+                strip_neon(stand_clone)
                 set_prop(stand_clone, "string", "Name", "StandModel")
                 sb = get_bounds(stand_clone)
                 if sb is not None:
@@ -729,7 +885,7 @@ def build():
                     transform_subtree(
                         stand_clone,
                         src_origin=(scx, sb[2], scz),
-                        dst_origin=(float(x), 1451.2, -48.0),
+                        dst_origin=(float(x), 1451.2, -42.0),
                         scale_xyz=(1.2, 1.2, 1.2),
                         force_anchored=True,
                     )
@@ -737,7 +893,7 @@ def build():
         train.append(st_model)
     ws.append(train)
 
-    # 5 Summit Plots arranged along the rim facing -Z (upgraded with reference Fence)
+    # 5 Summit Plots arranged along the rim facing -Z (clean grass interior with no square pads)
     plots, _ = make_item("Folder", "Plots")
     ref_plots = find_child(ref.ws, "Plots")
     ref_p1 = ref_plots.findall("Item")[0] if ref_plots is not None else None
@@ -747,18 +903,12 @@ def build():
     plot_positions = [(-95, 1450, 18), (-48, 1450, 24), (0, 1450, 36), (48, 1450, 24), (95, 1450, 18)]
     for p_idx, (px, py, pz) in enumerate(plot_positions, start=1):
         pm, _ = make_item("Model", f"Plot_{p_idx}")
-        pm.append(make_part("Floor", (38, 1, 44), (px, py + 0.5, pz), (105, 150, 95), material=1280))
-        sp = make_part("SpawnPoint", (6, 0.5, 6), (px, py + 1.0, pz - 16), (120, 255, 160), transparency=0.6, can_collide=False)
+        pm.append(make_part("Floor", (38, 1, 44), (px, py + 0.5, pz), (105, 150, 95), material=1280, transparency=1.0, can_collide=False))
+        sp = make_part("SpawnPoint", (6, 0.5, 6), (px, py + 1.0, pz - 16), (120, 255, 160), transparency=1.0, can_collide=False)
         pm.append(sp)
 
-        claim = make_part("ClaimPad", (8, 1.2, 8), (px - 12, py + 1.1, pz - 16), (80, 225, 110), material=288)
-        claim.append(make_prompt("ClaimPrompt", "Claim Cash", "Plot Income", 12.0))
-        claim.append(make_billboard("$0", (130, 255, 150), 5.0, 160, 50, label_name="CashSign"))
-        pm.append(claim)
-
-        fence_pad = make_part("FencePad", (8, 1.2, 8), (px + 12, py + 1.1, pz - 16), (255, 195, 60))
+        fence_pad = make_part("FencePad", (6, 0.4, 6), (px + 12, py + 0.2, pz - 16), (255, 195, 60))
         fence_pad.append(make_prompt("FencePrompt", "Upgrade Slots", "Plot Upgrade", 12.0))
-        fence_pad.append(make_billboard("Empty Plot", (255, 255, 255), 5.0, 180, 50, label_name="OwnerSign"))
         pm.append(fence_pad)
 
         if ref_fence is not None and ref_p1_cf is not None:
@@ -768,7 +918,7 @@ def build():
             transform_subtree(
                 fence_model,
                 src_origin=(ref_p1_cf[0], min_fy, ref_p1_cf[2]),
-                dst_origin=(float(px), float(py) + 1.0, float(pz)),
+                dst_origin=(float(px), float(py), float(pz)),
                 scale_xyz=(38.0 / 44.0, 1.0, 44.0 / 44.0),
                 force_anchored=True,
                 force_can_collide=False,
@@ -782,16 +932,17 @@ def build():
             pad = make_part(
                 f"Pad_{pad_i + 1}",
                 (6, 0.8, 6),
-                (px - 11.25 + col * 7.5, py + 1.1, pz - 6 + row * 7.5),
+                (px - 11.25 + col * 7.5, py - 0.4, pz - 6 + row * 7.5),
                 (170, 180, 200),
-                transparency=0.0 if pad_i < 8 else 0.7,
+                transparency=1.0,
+                can_collide=False,
             )
             pads.append(pad)
         pm.append(pads)
         plots.append(pm)
     ws.append(plots)
 
-    # 19-Zone Mountain Slope + Extracted Biome Props
+    # 19-Zone Mountain Slope + Terraced Canyon Walls + Extracted Biome Props
     zones_folder, _ = make_item("Folder", "MountainZones")
     areas = parse_areas_from_luau()
     for a in areas:
@@ -804,19 +955,46 @@ def build():
         cy = 0.5 * (a["sy"] + a["ey"])
 
         zm.append(make_part("SlopeFloor", (190, 8, length + 2), (0, cy - 4, cz), a["color"], pitch_rad=pitch))
-        zm.append(make_part("CliffWest", (30, 80, length + 2), (-110, cy + 24, cz), (70, 72, 82), material=800, pitch_rad=pitch))
-        zm.append(make_part("CliffEast", (30, 80, length + 2), (110, cy + 24, cz), (70, 72, 82), material=800, pitch_rad=pitch))
-        rail_mat = 288 if a["beacon"] > 0 else 256
-        zm.append(make_part("RailWest", (4, 6, length + 2), (-93, cy + 3, cz), a["color"], material=rail_mat, pitch_rad=pitch))
-        zm.append(make_part("RailEast", (4, 6, length + 2), (93, cy + 3, cz), a["color"], material=rail_mat, pitch_rad=pitch))
 
-        arch = make_part("ZoneBanner", (180, 2.5, 2.5), (0, a["sy"] + 34, a["sz"]), a["color"], material=288, transparency=0.2, can_collide=False)
-        arch.append(make_billboard(f"{a['emoji']} {a['name']}", a["color"], 12.0, 280, 80))
-        zm.append(arch)
-        if a["beacon"] > 0:
-            bh = a["beacon"]
-            zm.append(make_part("BeaconWest", (10, bh, 10), (-92, a["sy"] + bh * 0.5, a["sz"]), a["color"], material=288, transparency=0.35, can_collide=False))
-            zm.append(make_part("BeaconEast", (10, bh, 10), (92, a["sy"] + bh * 0.5, a["sz"]), a["color"], material=288, transparency=0.35, can_collide=False))
+        # Two-tiered terraced walls matching reference WallSegments
+        zone_wall_tpl = find_biome_wall_template(ref, a["key"])
+        late_cols = LATE_ZONE_WALL_COLORS.get(a["key"])
+        if zone_wall_tpl is not None:
+            tpl, w_col, g_col = zone_wall_tpl, None, None
+        else:
+            tpl = recolor_wall_tpl
+            w_col, g_col = late_cols if late_cols is not None else ((80, 72, 66), a["color"])
+
+        if tpl is not None:
+            wall_segs, _ = make_item("Folder", "WallSegments")
+            span = length + 2.0
+            n_segs = max(2, round(span / 32.0))
+            seg_len = span / n_segs
+            cp, sp = math.cos(pitch), math.sin(pitch)
+            for s_idx in range(n_segs):
+                lz = 0.5 * span - (s_idx + 0.5) * seg_len
+                seg_folder, _ = make_item("Folder", f"Segment_{s_idx + 1}")
+                for side, yaw in ((-1, 0.0), (1, math.pi)):
+                    # Tier 1: lower inner terrace (X = +/-95..125, top +30 above SlopeFloor)
+                    wy1 = 8.0
+                    pos1 = (side * 110.0, cy + wy1 * cp - lz * sp, cz + wy1 * sp + lz * cp)
+                    seg_folder.append(
+                        make_wall_block(
+                            ref, used_md5, tpl, "Wall", pos1, (30.0, 36.0, seg_len),
+                            pitch_rad=pitch, yaw_rad=yaw, wall_color=w_col, grass_color=g_col,
+                        )
+                    )
+                    # Tier 2: tall outer canyon wall (X = +/-125..195, top +62 above SlopeFloor)
+                    wy2 = 24.0
+                    pos2 = (side * 160.0, cy + wy2 * cp - lz * sp, cz + wy2 * sp + lz * cp)
+                    seg_folder.append(
+                        make_wall_block(
+                            ref, used_md5, tpl, "Wall", pos2, (70.0, 68.0, seg_len),
+                            pitch_rad=pitch, yaw_rad=yaw, wall_color=w_col, grass_color=g_col,
+                        )
+                    )
+                wall_segs.append(seg_folder)
+            zm.append(wall_segs)
 
         zprops = extract_biome_props(ref, a, used_md5)
         if zprops is None or len(zprops.findall("Item")) == 0:
@@ -860,9 +1038,9 @@ def build():
         rem_folder.append(el)
     for fn in (
         "Train_Rep", "Roll_Start", "Roll_Finish",
-        "Shop_BuyEgg", "Shop_BuyStand",
+        "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
-        "Plot_EquipBest", "Plot_UpgradeFence", "Plot_ClaimIncome",
+        "Plot_EquipBest", "Plot_UpgradeFence",
     ):
         el, _ = make_item("RemoteFunction", fn)
         rem_folder.append(el)
@@ -873,6 +1051,8 @@ def build():
         src_folder = find_child(ref.rep, folder_name)
         assert src_folder is not None, f"Missing {folder_name} in reference ReplicatedStorage"
         cloned_folder = ref.clone(src_folder, used_md5)
+        if folder_name == "PullUpStands":
+            strip_neon(cloned_folder)
         if folder_name == "Music":
             bad_snd = find_child(cloned_folder, "RingRushMusic")
             if bad_snd is not None:
@@ -919,6 +1099,30 @@ def build():
     ET.indent(tree, space="  ")
     tree.write(OUT, encoding="utf-8", xml_declaration=False)
     print(f"Built {OUT} ({OUT.stat().st_size} bytes, {len(used_md5)} SharedStrings)")
+
+    # Export individual Workspace subtrees as .rbxmx for Rojo live sync
+    build_dir = ROOT / "build"
+    build_dir.mkdir(exist_ok=True)
+    for model_name in ("SummitPlaza", "SummitSpawn", "LaunchRamp", "Shop", "TrainingStations", "Plots", "MountainZones"):
+        node = find_child(ws, model_name)
+        if node is None:
+            continue
+        m_root = ET.Element("roblox", {"version": "4"})
+        m_root.append(copy.deepcopy(node))
+        sub_md5 = {
+            (el.text or "").strip()
+            for el in node.iter("SharedString")
+            if (el.text or "").strip()
+        }
+        m_ss = ET.SubElement(m_root, "SharedStrings")
+        for md5 in sorted(sub_md5):
+            ss_el = ref.shared_strings.get(md5)
+            if ss_el is not None:
+                m_ss.append(copy.deepcopy(ss_el))
+        m_tree = ET.ElementTree(m_root)
+        ET.indent(m_tree, space="  ")
+        m_tree.write(build_dir / f"{model_name}.rbxmx", encoding="utf-8", xml_declaration=False)
+    print(f"Exported Rojo Workspace models to {build_dir}")
 
 
 if __name__ == "__main__":

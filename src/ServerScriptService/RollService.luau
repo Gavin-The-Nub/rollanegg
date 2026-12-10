@@ -4,10 +4,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local EggsConfig = require(Config:WaitForChild("EggsConfig"))
+local GameConfig = require(Config:WaitForChild("GameConfig"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local PetRoll = require(Shared:WaitForChild("PetRoll"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 
 local RollService = {}
 local playerData: any = nil
@@ -50,7 +51,11 @@ function RollService.ClearPlayer(player: Player)
 	end
 end
 
-function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
+local function isFiniteNonNegative(n: any): boolean
+	return typeof(n) == "number" and n == n and math.abs(n) ~= math.huge and n >= 0
+end
+
+function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOrMeter: any)
 	if not player then
 		return { ok = false, error = "Invalid player" }
 	end
@@ -60,35 +65,45 @@ function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
 	if activeRolls[player.UserId] then
 		return { ok = false, error = "Egg is already rolling" }
 	end
-	if typeof(eggId) ~= "string"
-		or typeof(meterNormalized) ~= "number"
-		or meterNormalized ~= meterNormalized
-		or math.abs(meterNormalized) == math.huge
-		or meterNormalized < 0 then
+
+	local meterNormalized: any = meterOrArg
+	local requestedPower: any = requestedPowerOrMeter
+	-- Support legacy (eggId, meter) call signature smoothly without requiring eggs
+	if typeof(meterOrArg) == "string" then
+		meterNormalized = requestedPowerOrMeter
+		requestedPower = nil
+	end
+
+	if not isFiniteNonNegative(meterNormalized) then
 		return { ok = false, error = "Invalid roll parameters" }
 	end
-	local egg = EggsConfig.Get(eggId)
-	if not egg then
-		return { ok = false, error = "Unknown egg" }
+	if requestedPower ~= nil and not isFiniteNonNegative(requestedPower) then
+		return { ok = false, error = "Invalid power parameter" }
 	end
+
 	local data = playerData.GetData(player)
 	if not data then
 		return { ok = false, error = "Profile not loaded" }
 	end
-	local count = data.EggInventory[eggId] or 0
-	if count < 1 then
-		return { ok = false, error = "No eggs of this type" }
-	end
 
-	-- Deduct egg atomically before rolling
-	data.EggInventory[eggId] = count - 1
 	local clampedMeter = math.clamp(meterNormalized, 0, 1)
-	local pushPower = LevelConfig.ThrowPowerForLevel(data.Level or 1)
-	local variance = math.clamp((rng:NextNumber() * 2 - 1) * 0.03, -0.03, 0.03)
-	local targetDistance = SlopeMath.ComputeTargetDistance(pushPower, egg.PowerMultiplier, clampedMeter, variance)
+	local pushPower = LevelConfig.EffectiveThrowPower(data.Level or 1, requestedPower or data.ThrowPower)
+	local variance = math.clamp((rng:NextNumber() * 2 - 1) * 0.02, -0.02, 0.02)
+	local targetDistance = SlopeMath.ComputeTargetDistance(pushPower, clampedMeter, variance)
 	local zone = SlopeMath.GetZoneAtDistance(targetDistance)
 
-	local rolled = PetRoll.RollForDistance(targetDistance, egg.LuckBonus, rng)
+	local luckRolls = Boosts.GetLuckRolls(player)
+	local rolled = PetRoll.RollForDistance(targetDistance, luckRolls, rng, data.RecentPets)
+
+	-- Track last 3 hatched models for anti-repeat variation
+	if typeof(data.RecentPets) ~= "table" then
+		data.RecentPets = {}
+	end
+	table.insert(data.RecentPets, rolled.modelName)
+	while #data.RecentPets > 3 do
+		table.remove(data.RecentPets, 1)
+	end
+
 	local uid = HttpService:GenerateGUID(false)
 	local petRecord = {
 		uid = uid,
@@ -97,15 +112,22 @@ function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
 		name = rolled.name,
 		area = rolled.area,
 		areaName = rolled.areaName,
+		rank = rolled.rank,
 		rarity = rolled.rarity,
 		baseIncome = rolled.baseIncome,
 		mutation = rolled.mutation,
 		multiplier = rolled.multiplier,
+		size = rolled.size,
+		sizeSteps = rolled.sizeSteps,
+		sizeTitle = rolled.sizeTitle,
 		finalIncome = rolled.finalIncome,
+		isLuckyCatch = rolled.isLuckyCatch,
+		luckyTier = rolled.luckyTier,
+		luckyScore = rolled.luckyScore,
 	}
 
 	local rollId = HttpService:GenerateGUID(false)
-	local duration = math.clamp(2.2 + (targetDistance / 3500) * 3.8, 2.2, 6.5)
+	local duration = SlopeMath.ComputeRollDuration(targetDistance)
 	local lateralOffset = (rng:NextNumber() * 2 - 1) * 24
 	local trajectory = SlopeMath.SampleTrajectory(targetDistance, 64, lateralOffset)
 
@@ -115,7 +137,6 @@ function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
 		timeoutThread = nil,
 	}
 	activeRolls[player.UserId] = rollEntry
-	playerData.SyncPlayer(player)
 
 	-- Auto-finalize safeguard if client disconnects or stalls
 	rollEntry.timeoutThread = task.delay(duration + 3.5, function()
@@ -125,7 +146,7 @@ function RollService.StartRoll(player: Player, eggId: any, meterNormalized: any)
 	return {
 		ok = true,
 		rollId = rollId,
-		eggId = eggId,
+		trailId = data.EquippedTrail or GameConfig.DefaultTrailId,
 		targetDistance = targetDistance,
 		duration = duration,
 		zoneKey = zone.Key,

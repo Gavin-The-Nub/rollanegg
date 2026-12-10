@@ -1,0 +1,261 @@
+--!strict
+local TrailsConfig = {}
+
+export type TrailEntry = {
+	Id: string,
+	Name: string,
+	Order: number,
+	Price: number,
+	XpMultiplier: number,
+	ColorA: Color3,
+	ColorB: Color3,
+	LightEmission: number,
+	Lifetime: number,
+	Description: string,
+}
+
+TrailsConfig.List = {
+	{
+		Id = "StarterTrail",
+		Name = "Breeze Trail",
+		Price = 0,
+		XpMultiplier = 1.0,
+		ColorA = Color3.fromRGB(235, 242, 255),
+		ColorB = Color3.fromRGB(175, 195, 225),
+		LightEmission = 0.25,
+		Lifetime = 0.45,
+		Description = "Crisp mountain air trail.",
+	},
+	{
+		Id = "ForestTrail",
+		Name = "Leaf Trail",
+		Price = 100,
+		XpMultiplier = 1.25,
+		ColorA = Color3.fromRGB(130, 240, 95),
+		ColorB = Color3.fromRGB(50, 165, 65),
+		LightEmission = 0.35,
+		Lifetime = 0.5,
+		Description = "+25% Training XP speed.",
+	},
+	{
+		Id = "SavannaTrail",
+		Name = "Sunbeam Trail",
+		Price = 1200,
+		XpMultiplier = 1.6,
+		ColorA = Color3.fromRGB(255, 230, 105),
+		ColorB = Color3.fromRGB(240, 160, 45),
+		LightEmission = 0.45,
+		Lifetime = 0.52,
+		Description = "1.6x Training XP multiplier.",
+	},
+	{
+		Id = "DesertTrail",
+		Name = "Sandstorm Trail",
+		Price = 25000,
+		XpMultiplier = 2.0,
+		ColorA = Color3.fromRGB(255, 195, 95),
+		ColorB = Color3.fromRGB(220, 115, 45),
+		LightEmission = 0.5,
+		Lifetime = 0.55,
+		Description = "2x Training XP multiplier.",
+	},
+	{
+		Id = "JungleTrail",
+		Name = "Emerald Vine Trail",
+		Price = 500000,
+		XpMultiplier = 2.6,
+		ColorA = Color3.fromRGB(70, 255, 145),
+		ColorB = Color3.fromRGB(20, 175, 85),
+		LightEmission = 0.55,
+		Lifetime = 0.58,
+		Description = "2.6x Training XP multiplier.",
+	},
+	{
+		Id = "OceanTrail",
+		Name = "Tidal Surge Trail",
+		Price = 15000000,
+		XpMultiplier = 3.5,
+		ColorA = Color3.fromRGB(100, 230, 255),
+		ColorB = Color3.fromRGB(35, 125, 245),
+		LightEmission = 0.6,
+		Lifetime = 0.6,
+		Description = "3.5x Training XP multiplier.",
+	},
+	{
+		Id = "MountainTrail",
+		Name = "Summit Mist Trail",
+		Price = 400000000,
+		XpMultiplier = 4.5,
+		ColorA = Color3.fromRGB(210, 225, 255),
+		ColorB = Color3.fromRGB(125, 140, 210),
+		LightEmission = 0.65,
+		Lifetime = 0.62,
+		Description = "4.5x Training XP multiplier.",
+	},
+	{
+		Id = "TaigaTrail",
+		Name = "Aurora Pine Trail",
+		Price = 12000000000,
+		XpMultiplier = 6.0,
+		ColorA = Color3.fromRGB(95, 245, 200),
+		ColorB = Color3.fromRGB(40, 150, 130),
+		LightEmission = 0.7,
+		Lifetime = 0.65,
+		Description = "6x Training XP multiplier.",
+	},
+	{
+		Id = "WinterTrail",
+		Name = "Frostbite Trail",
+		Price = 400000000000,
+		XpMultiplier = 8.0,
+		ColorA = Color3.fromRGB(220, 250, 255),
+		ColorB = Color3.fromRGB(110, 195, 255),
+		LightEmission = 0.75,
+		Lifetime = 0.68,
+		Description = "8x Training XP multiplier.",
+	},
+	{
+		Id = "PrehistoricTrail",
+		Name = "Amber Fang Trail",
+		Price = 15000000000000,
+		XpMultiplier = 11.0,
+		ColorA = Color3.fromRGB(255, 190, 75),
+		ColorB = Color3.fromRGB(165, 95, 35),
+		LightEmission = 0.75,
+		Lifetime = 0.7,
+		Description = "11x Training XP multiplier.",
+	},
+	{
+		Id = "AbyssalTrail",
+		Name = "Abyssal Glow Trail",
+		Price = 6e14,
+		XpMultiplier = 15.0,
+		ColorA = Color3.fromRGB(80, 185, 255),
+		ColorB = Color3.fromRGB(30, 55, 195),
+		LightEmission = 0.8,
+		Lifetime = 0.72,
+		Description = "15x Training XP multiplier.",
+	},
+	{
+		Id = "HellfireTrail",
+		Name = "Inferno Trail",
+		Price = 2.5e16,
+		XpMultiplier = 20.0,
+		ColorA = Color3.fromRGB(255, 155, 45),
+		ColorB = Color3.fromRGB(235, 35, 35),
+		LightEmission = 0.85,
+		Lifetime = 0.75,
+		Description = "20x Training XP multiplier.",
+	},
+	{
+		Id = "RelicTrail",
+		Name = "Golden Relic Trail",
+		Price = 1.2e18,
+		XpMultiplier = 28.0,
+		ColorA = Color3.fromRGB(255, 240, 145),
+		ColorB = Color3.fromRGB(225, 165, 40),
+		LightEmission = 0.85,
+		Lifetime = 0.75,
+		Description = "28x Training XP multiplier.",
+	},
+	{
+		Id = "MythicTrail",
+		Name = "Prismatic Trail",
+		Price = 6e19,
+		XpMultiplier = 40.0,
+		ColorA = Color3.fromRGB(255, 130, 255),
+		ColorB = Color3.fromRGB(120, 225, 255),
+		LightEmission = 0.9,
+		Lifetime = 0.78,
+		Description = "40x Training XP multiplier.",
+	},
+	{
+		Id = "ShadowTrail",
+		Name = "Shadow Rift Trail",
+		Price = 5e23,
+		XpMultiplier = 60.0,
+		ColorA = Color3.fromRGB(190, 110, 255),
+		ColorB = Color3.fromRGB(45, 15, 95),
+		LightEmission = 0.9,
+		Lifetime = 0.8,
+		Description = "60x Training XP multiplier.",
+	},
+	{
+		Id = "HarvestTrail",
+		Name = "Harvest Blaze Trail",
+		Price = 6e28,
+		XpMultiplier = 90.0,
+		ColorA = Color3.fromRGB(255, 185, 55),
+		ColorB = Color3.fromRGB(205, 70, 20),
+		LightEmission = 0.92,
+		Lifetime = 0.82,
+		Description = "90x Training XP multiplier.",
+	},
+	{
+		Id = "PhantomTrail",
+		Name = "Phantom Mist Trail",
+		Price = 5e33,
+		XpMultiplier = 140.0,
+		ColorA = Color3.fromRGB(120, 255, 240),
+		ColorB = Color3.fromRGB(30, 135, 165),
+		LightEmission = 0.95,
+		Lifetime = 0.84,
+		Description = "140x Training XP multiplier.",
+	},
+	{
+		Id = "NuclearTrail",
+		Name = "Isotope Surge Trail",
+		Price = 6e38,
+		XpMultiplier = 220.0,
+		ColorA = Color3.fromRGB(165, 255, 70),
+		ColorB = Color3.fromRGB(35, 175, 30),
+		LightEmission = 0.95,
+		Lifetime = 0.86,
+		Description = "220x Training XP multiplier.",
+	},
+	{
+		Id = "CarnivalTrail",
+		Name = "Cursed Neon Trail",
+		Price = 1e45,
+		XpMultiplier = 350.0,
+		ColorA = Color3.fromRGB(255, 85, 210),
+		ColorB = Color3.fromRGB(115, 25, 165),
+		LightEmission = 1.0,
+		Lifetime = 0.88,
+		Description = "350x Training XP multiplier.",
+	},
+	{
+		Id = "EclipseTrail",
+		Name = "Solar Eclipse Trail",
+		Price = 2e51,
+		XpMultiplier = 600.0,
+		ColorA = Color3.fromRGB(255, 235, 110),
+		ColorB = Color3.fromRGB(95, 40, 210),
+		LightEmission = 1.0,
+		Lifetime = 0.95,
+		Description = "600x Training XP multiplier.",
+	},
+}
+
+TrailsConfig.ById = {}
+for i, trail in ipairs(TrailsConfig.List) do
+	trail.Order = i
+	TrailsConfig.ById[trail.Id] = trail
+end
+
+function TrailsConfig.Get(trailId: string?)
+	if trailId and TrailsConfig.ById[trailId] then
+		return TrailsConfig.ById[trailId]
+	end
+	return TrailsConfig.List[1]
+end
+
+function TrailsConfig.GetByOrder(order: number)
+	return TrailsConfig.List[order]
+end
+
+function TrailsConfig.Count(): number
+	return #TrailsConfig.List
+end
+
+return TrailsConfig

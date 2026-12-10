@@ -9,6 +9,7 @@ local function loadConfigTree()
 		"RarityConfig",
 		"AreasConfig",
 		"EggsConfig",
+		"TrailsConfig",
 		"PetsConfig",
 		"MutationsConfig",
 		"LevelConfig",
@@ -94,9 +95,25 @@ Runner.assertEq(cfg.RarityConfig.IndexOf("Common"), 1, "Common index is 1")
 Runner.assertEq(cfg.RarityConfig.IndexOf("Sovereign"), 13, "Sovereign index is 13")
 Runner.assertEq(cfg.RarityConfig.Get("NonExistent").Name, "Common", "Rarity fallback returns Common")
 
-Runner.assertEq(#cfg.MutationsConfig.List, 5, "Expected 5 mutations")
-Runner.assertEq(cfg.MutationsConfig.Get("Void").Multiplier, 10.0, "Void multiplier is 10x")
+Runner.assertEq(#cfg.MutationsConfig.List, 7, "Expected 7 mutations")
+Runner.assertEq(cfg.MutationsConfig.Get("Void").Multiplier, 35.0, "Void multiplier is 35x")
+Runner.assertEq(cfg.MutationsConfig.Get("Rainbow").Multiplier, 20.0, "Rainbow multiplier is 20x")
 Runner.assertEq(cfg.MutationsConfig.Get("Unknown").Name, "None", "Mutation fallback returns None")
+Runner.assertEq(cfg.MutationsConfig.Size.Step, 1.5, "Size step is 1.5x")
+Runner.assertEq(cfg.MutationsConfig.Size.IncomeExponent, 1.8, "Size income exponent is 1.8")
+
+-- 2b. TrailsConfig has 20 ordered trails with monotonic prices & XP multipliers
+Runner.assertEq(cfg.TrailsConfig.Count(), 20, "Expected 20 trails")
+Runner.assertEq(cfg.TrailsConfig.Get("StarterTrail").XpMultiplier, 1.0, "StarterTrail is 1.0x")
+local prevTrailPrice = -1
+local prevTrailMult = 0
+for idx, trail in ipairs(cfg.TrailsConfig.List) do
+	Runner.assertEq(trail.Order, idx, "Trail order matches index")
+	Runner.assertTrue(trail.Price > prevTrailPrice, "Trail prices strictly increase")
+	Runner.assertTrue(trail.XpMultiplier > prevTrailMult, "Trail XP multipliers strictly increase")
+	prevTrailPrice = trail.Price
+	prevTrailMult = trail.XpMultiplier
+end
 
 -- 3. LevelConfig monotonically increases throw power and XP
 Runner.assertTrue(cfg.LevelConfig.ThrowPowerForLevel(10) > cfg.LevelConfig.ThrowPowerForLevel(1), "Power increases")
@@ -104,6 +121,8 @@ Runner.assertTrue(cfg.LevelConfig.XpForLevel(10) > cfg.LevelConfig.XpForLevel(1)
 Runner.assertTrue(cfg.LevelConfig.MaxLevel > 100, "MaxLevel covers full mountain")
 Runner.assertEq(cfg.LevelConfig.LevelForDistance(cfg.LevelConfig.ThrowPowerForLevel(1)), 1, "LevelForDistance(L1) == 1")
 Runner.assertEq(cfg.LevelConfig.LevelForDistance(cfg.LevelConfig.ThrowPowerForLevel(25)), 25, "LevelForDistance(L25) == 25")
+Runner.assertEq(cfg.LevelConfig.EffectiveThrowPower(20, 0), cfg.LevelConfig.ThrowPowerForLevel(20), "EffectiveThrowPower(0) returns max")
+Runner.assertEq(cfg.LevelConfig.EffectiveThrowPower(20, 1), cfg.LevelConfig.MinThrowPower, "EffectiveThrowPower clamps below MinThrowPower")
 
 -- 4. Eggs, Stands, Fence, Pets configs valid
 Runner.assertTrue(#cfg.EggsConfig.List >= 6, "At least 6 eggs")
@@ -111,7 +130,7 @@ Runner.assertEq(cfg.EggsConfig.Get("BasicEgg").Price, 25, "BasicEgg price is 25"
 for _, egg in ipairs(cfg.EggsConfig.List) do
 	Runner.assertTrue(typeof(egg.ModelName) == "string" and #egg.ModelName > 0, "Egg has ModelName: " .. tostring(egg.Id))
 end
-Runner.assertTrue(cfg.StandsConfig.Count() >= 10, "At least 10 stands")
+Runner.assertTrue(cfg.StandsConfig.Count() >= 50, "At least 50 stands")
 Runner.assertEq(cfg.StandsConfig.Get(1).Name, "Wooden Bar", "First stand is Wooden Bar")
 Runner.assertEq(cfg.FenceConfig.SlotsFor(0), cfg.GameConfig.BasePetSlots, "Base slots match GameConfig")
 Runner.assertTrue(cfg.FenceConfig.SlotsFor(1) > cfg.GameConfig.BasePetSlots, "Upgrade 1 increases slots")

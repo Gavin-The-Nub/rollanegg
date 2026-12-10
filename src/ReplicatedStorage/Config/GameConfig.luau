@@ -8,6 +8,7 @@ return {
 	StartingEggs = {
 		BasicEgg = 1,
 	},
+	DefaultTrailId = "StarterTrail",
 	WalkSpeed = 24,
 	BasePetSlots = 8,
 	SummitY = 1450,
@@ -19,4 +20,36 @@ return {
 	TrackHalfWidth = 95,
 	TrainCooldown = 0.45,
 	PlotTickInterval = 1.0,
+	Economy = {
+		IncomeTickInterval = 1,
+		SellMultiplier = 20,
+	},
+	Throw = {
+		MeterBonusStuds = 20,
+		MeterBaseSpeed = 0.55,
+		MeterTopSpeedFactor = 2.6,
+		FirstThrowDistance = 55,
+		BaseFlightTime = 1.6,
+		FlightTimeExponent = 0.585,
+		MaxFlightTime = 6,
+		MeterRatings = {
+			{ Min = 0.92, Text = "PERFECT!", Color = Color3.fromRGB(120, 255, 120) },
+			{ Min = 0.72, Text = "GREAT!", Color = Color3.fromRGB(190, 255, 90) },
+			{ Min = 0.45, Text = "GOOD", Color = Color3.fromRGB(255, 220, 80) },
+			{ Min = 0, Text = "BAD", Color = Color3.fromRGB(255, 90, 90) },
+		},
+	},
+	LuckyCatch = {
+		MaxChance = 0.05,
+		AnnounceBelow = 0.005,
+		Exponent = 2,
+		Tiers = {
+			{ Name = "LUCKY!", Chance = 0.05, Colors = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 160, 20) } },
+			{ Name = "SUPER LUCKY!", Chance = 0.02, Colors = { Color3.fromRGB(255, 0, 111), Color3.fromRGB(255, 0, 4) } },
+			{ Name = "INSANE LUCK!", Chance = 0.01, Colors = { Color3.fromRGB(0, 195, 255), Color3.fromRGB(0, 255, 0) } },
+			{ Name = "LEGENDARY LUCK!!", Chance = 0.002, Rainbow = true, Colors = { Color3.fromRGB(255, 94, 0), Color3.fromRGB(191, 0, 255) } },
+			{ Name = "GODLY LUCK!!!", Chance = 0.0002, Rainbow = true, Colors = { Color3.fromRGB(102, 0, 255), Color3.fromRGB(255, 72, 0) } },
+			{ Name = "IMPOSSIBLE!!!", Chance = 0.00001, Rainbow = true, Colors = { Color3.fromRGB(20, 20, 25), Color3.fromRGB(255, 255, 255) } },
+		},
+	},
 }

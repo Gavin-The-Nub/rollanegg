@@ -9,6 +9,7 @@ Runner.installShims()
 local CLIENT_DIR = "src/StarterPlayer/StarterPlayerScripts/Client"
 local CLIENT_FILES = {
 	"ClientState.luau",
+	"UIStyle.luau",
 	"HUDController.luau",
 	"TrainingController.luau",
 	"RollController.luau",
@@ -41,13 +42,16 @@ ClientState.OnChanged(function(data: any)
 	table.insert(receivedData, data)
 end)
 
--- Case A: SelectedEggId still has inventory -> keep SelectedEggId
+-- Case A: EquippedTrail & OwnedTrails update cleanly
 ClientState.Update({
 	Money = 250,
 	Level = 2,
 	Xp = 10,
 	OwnedBar = 1,
 	FenceLevel = 0,
+	OwnedTrails = { StarterTrail = true, ForestTrail = true },
+	EquippedTrail = "ForestTrail",
+	ThrowPower = 0,
 	EggInventory = { BasicEgg = 2, SpottedEgg = 1 },
 	PetInventory = {},
 	PlacedPets = {},
@@ -55,40 +59,36 @@ ClientState.Update({
 })
 task.wait()
 Runner.assertEq(ClientState.Data.Money, 250, "ClientState.Data updated")
-Runner.assertEq(ClientState.SelectedEggId, "BasicEgg", "Keeps SelectedEggId when count > 0")
+Runner.assertEq(ClientState.Data.EquippedTrail, "ForestTrail", "EquippedTrail updated")
 Runner.assertEq(#receivedData, 1, "OnChanged listener fired on Update")
 Runner.assertEq(receivedData[1].Money, 250, "Listener received updated data")
 
--- Case B: SelectedEggId depleted (0), another egg available -> auto-select available egg
+-- Case B: Update with ThrowPower slider setting
 ClientState.Update({
 	Money = 500,
 	Level = 3,
 	Xp = 5,
 	OwnedBar = 2,
 	FenceLevel = 1,
-	EggInventory = { BasicEgg = 0, GoldenEgg = 3 },
+	OwnedTrails = { StarterTrail = true },
+	EquippedTrail = "StarterTrail",
+	ThrowPower = 45,
 	PetInventory = {},
 	PlacedPets = {},
 	PendingPlotCash = 25,
 })
 task.wait()
-Runner.assertEq(ClientState.SelectedEggId, "GoldenEgg", "Auto-selects an available egg when SelectedEggId hits 0")
+Runner.assertEq(ClientState.Data.ThrowPower, 45, "ThrowPower updated on ClientState")
 Runner.assertEq(#receivedData, 2, "OnChanged listener fired on second Update")
 
--- Case C: All eggs depleted -> does not crash, retains previous SelectedEggId
+-- Case C: Partial update handled safely
 ClientState.Update({
 	Money = 500,
 	Level = 3,
 	Xp = 5,
-	OwnedBar = 2,
-	FenceLevel = 1,
-	EggInventory = {},
-	PetInventory = {},
-	PlacedPets = {},
-	PendingPlotCash = 0,
 })
 task.wait()
-Runner.assertEq(ClientState.SelectedEggId, "GoldenEgg", "Retains SelectedEggId when inventory is empty")
+Runner.assertEq(ClientState.Data.Money, 500, "Partial update retains Money")
 Runner.assertEq(#receivedData, 3, "OnChanged listener fired on third Update")
 
 -- Case D: Missing EggInventory field -> handled safely
@@ -117,5 +117,26 @@ task.wait()
 Runner.assertEq(#notifications, 1, "OnNotify listener receives notification")
 Runner.assertEq(notifications[1].msg, "Not enough cash!", "Notification message matches")
 Runner.assertEq(notifications[1].color, errColor, "Notification color matches")
+
+-- 5. Test ClientState HUD visibility and DiscoveredPets tracking
+local hudStates: { boolean } = {}
+ClientState.OnHudVisibilityChanged(function(vis: boolean)
+	table.insert(hudStates, vis)
+end)
+ClientState.SetHudVisible(false)
+ClientState.SetHudVisible(true)
+task.wait()
+Runner.assertEq(#hudStates, 2, "OnHudVisibilityChanged fired twice")
+Runner.assertEq(hudStates[1], false, "SetHudVisible(false) recorded")
+Runner.assertEq(hudStates[2], true, "SetHudVisible(true) recorded")
+
+ClientState.Update({
+	Money = 700,
+	Level = 3,
+	PetInventory = {
+		u1 = { uid = "u1", petId = "Forest_Snail" },
+	},
+})
+Runner.assertTrue(ClientState.DiscoveredPets["Forest_Snail"] == true, "DiscoveredPets tracks seen petId")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

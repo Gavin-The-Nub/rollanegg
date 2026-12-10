@@ -2,9 +2,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
 local StandsConfig = require(Config:WaitForChild("StandsConfig"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 
 local TrainingService = {}
 local playerData: any = nil
@@ -39,7 +41,8 @@ function TrainingService.TrainRep(player: Player)
 	lastTrainTime[player.UserId] = now
 
 	local stand = StandsConfig.Get(data.OwnedBar or 1) or StandsConfig.Get(1)
-	local xpGain = stand.XpPerRep
+	local xpMult = Boosts.GetPlayerXpMultiplier(player, data)
+	local xpGain = math.max(1, math.floor(stand.XpPerRep * xpMult + 0.5))
 	data.Xp += xpGain
 
 	local leveledUp = false
@@ -58,6 +61,7 @@ function TrainingService.TrainRep(player: Player)
 	return {
 		ok = true,
 		xpGained = xpGain,
+		xpMultiplier = xpMult,
 		leveledUp = leveledUp,
 		newLevel = data.Level,
 		newXp = data.Xp,

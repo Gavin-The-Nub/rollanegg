@@ -128,21 +128,38 @@ def main():
         floor = find_child(plot, "Floor")
         assert floor is not None, f"Plot_{i}.Floor missing"
         assert abs(get_cframe_y(floor) - 1450.5) < 0.1, f"Plot_{i} must be at Y=1450"
-        assert find_child(plot, "SpawnPoint") is not None, f"Plot_{i}.SpawnPoint missing"
-        assert find_descendant(plot, "ClaimPrompt") is not None, f"Plot_{i}.ClaimPrompt missing"
+        floor_tr = get_prop(floor, "Transparency")
+        assert floor_tr is not None and float(floor_tr.text) == 1.0, f"Plot_{i}.Floor must be invisible"
+        sp = find_child(plot, "SpawnPoint")
+        assert sp is not None, f"Plot_{i}.SpawnPoint missing"
+        sp_tr = get_prop(sp, "Transparency")
+        assert sp_tr is not None and float(sp_tr.text) == 1.0, f"Plot_{i}.SpawnPoint must be invisible"
+        assert find_descendant(plot, "ClaimPad") is None, f"Plot_{i}.ClaimPad should be removed"
+        assert find_descendant(plot, "ClaimPrompt") is None, f"Plot_{i}.ClaimPrompt should be removed"
         assert find_descendant(plot, "FencePrompt") is not None, f"Plot_{i}.FencePrompt missing"
-        assert find_descendant(plot, "CashSign") is not None, f"Plot_{i}.CashSign missing"
-        assert find_descendant(plot, "OwnerSign") is not None, f"Plot_{i}.OwnerSign missing"
+        assert find_descendant(plot, "CashSign") is None, f"Plot_{i}.CashSign should be removed"
+        assert find_descendant(plot, "OwnerSign") is None, f"Plot_{i}.OwnerSign should be removed"
         assert find_child(plot, "Fence") is not None, f"Plot_{i}.Fence missing"
         pads = find_child(plot, "Pads")
         assert pads is not None, f"Plot_{i}.Pads missing"
         for pad_i in range(1, 17):
-            assert find_child(pads, f"Pad_{pad_i}") is not None, f"Plot_{i}.Pads.Pad_{pad_i} missing"
+            pad_el = find_child(pads, f"Pad_{pad_i}")
+            assert pad_el is not None, f"Plot_{i}.Pads.Pad_{pad_i} missing"
+            pad_tr = get_prop(pad_el, "Transparency")
+            assert pad_tr is not None and float(pad_tr.text) == 1.0, f"Plot_{i}.Pads.Pad_{pad_i} must be invisible"
 
     shop = find_child(ws, "Shop")
     assert shop is not None, "Shop missing"
     assert find_descendant(shop, "ShopPrompt") is not None, "ShopPrompt missing"
     assert find_child(shop, "FoodShop") is not None, "Shop.FoodShop template model missing"
+    assert any(el.attrib.get("class") == "BillboardGui" for el in shop.iter("Item")), "Shop sign BillboardGui missing"
+
+    for no_bb_name in ("LaunchRamp", "TrainingStations", "Plots", "MountainZones"):
+        no_bb_node = find_child(ws, no_bb_name)
+        assert no_bb_node is not None, f"{no_bb_name} missing"
+        assert not any(el.attrib.get("class") == "BillboardGui" for el in no_bb_node.iter("Item")), (
+            f"{no_bb_name} should not contain BillboardGui"
+        )
 
     train = find_child(ws, "TrainingStations")
     assert train is not None, "TrainingStations missing"
@@ -152,6 +169,11 @@ def main():
     ramp = find_child(ws, "LaunchRamp")
     assert ramp is not None, "LaunchRamp missing"
     assert find_descendant(ramp, "RollPrompt") is not None, "RollPrompt missing"
+
+    summit_plaza = find_child(ws, "SummitPlaza")
+    assert summit_plaza is not None, "SummitPlaza missing"
+    summit_walls = find_child(summit_plaza, "SummitWalls")
+    assert summit_walls is not None and len([c for c in summit_walls if c.tag == "Item"]) >= 16, "SummitWalls missing"
 
     zones = find_child(ws, "MountainZones")
     assert zones is not None, "MountainZones missing"
@@ -163,6 +185,8 @@ def main():
     assert last_name == "EclipseKingdom", f"Expected last zone EclipseKingdom, got {last_name}"
     for zm in zone_items:
         zname = get_prop(zm, "Name").text
+        ws_segs = find_child(zm, "WallSegments")
+        assert ws_segs is not None and len([c for c in ws_segs if c.tag == "Item"]) >= 2, f"Missing WallSegments in {zname}"
         zp = find_child(zm, "ZoneProps")
         assert zp is not None and len([c for c in zp if c.tag == "Item"]) >= 4, f"Missing ZoneProps in {zname}"
 
@@ -216,9 +240,9 @@ def main():
 
     for fn in (
         "Train_Rep", "Roll_Start", "Roll_Finish",
-        "Shop_BuyEgg", "Shop_BuyStand",
+        "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet",
-        "Plot_EquipBest", "Plot_UpgradeFence", "Plot_ClaimIncome",
+        "Plot_EquipBest", "Plot_UpgradeFence",
     ):
         el = find_child(rem, fn)
         assert el is not None and el.attrib.get("class") == "RemoteFunction", f"Missing RemoteFunction {fn}"

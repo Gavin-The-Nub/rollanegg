@@ -15,10 +15,10 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig",
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig",
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
-	"SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
+	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
 })
 local remotesFolder: { [string]: any } = {
 	Data_Sync = { FireClient = function() end },
@@ -102,22 +102,20 @@ local plr = { UserId = 202, Name = "Roller" }
 local data = PlayerDataService.LoadPlayer(plr)
 
 -- Roll flow (invalid inputs)
-Runner.assertEq(RollService.StartRoll(plr, 123, 0.5).ok, false, "Rejects non-string eggId")
-Runner.assertEq(RollService.StartRoll(plr, "FakeEgg", 0.5).ok, false, "Rejects unknown eggId")
-Runner.assertEq(RollService.StartRoll(plr, "BasicEgg", 0 / 0).ok, false, "Rejects NaN meterNormalized")
-Runner.assertEq(RollService.StartRoll(plr, "BasicEgg", math.huge).ok, false, "Rejects +inf meterNormalized")
-Runner.assertEq(RollService.StartRoll(plr, "BasicEgg", -math.huge).ok, false, "Rejects -inf meterNormalized")
-Runner.assertEq(RollService.StartRoll(plr, "BasicEgg", -0.2).ok, false, "Rejects negative meterNormalized")
-Runner.assertEq(data.EggInventory.BasicEgg, 1, "Failed StartRoll does not deduct egg")
+Runner.assertEq(RollService.StartRoll(plr, 0 / 0).ok, false, "Rejects NaN meterNormalized")
+Runner.assertEq(RollService.StartRoll(plr, math.huge).ok, false, "Rejects +inf meterNormalized")
+Runner.assertEq(RollService.StartRoll(plr, -math.huge).ok, false, "Rejects -inf meterNormalized")
+Runner.assertEq(RollService.StartRoll(plr, -0.2).ok, false, "Rejects negative meterNormalized")
+Runner.assertEq(RollService.StartRoll(plr, 0.5, -5).ok, false, "Rejects negative requestedPower")
 
--- Roll flow (happy path + concurrent block + finish)
-local res = RollService.StartRoll(plr, "BasicEgg", 0.9)
-Runner.assertEq(res.ok, true, "Roll starts")
+-- Roll flow (free unlimited rolls + concurrent block + finish)
+local res = RollService.StartRoll(plr, 0.9)
+Runner.assertEq(res.ok, true, "Roll starts without needing eggs")
 Runner.assertTrue(typeof(res.rollId) == "string" and #res.rollId > 0, "Returns rollId")
+Runner.assertEq(res.trailId, "StarterTrail", "Returns equipped trailId")
 Runner.assertTrue(typeof(res.trajectory) == "table" and #res.trajectory > 0, "Returns trajectory")
-Runner.assertEq(data.EggInventory.BasicEgg, 0, "Egg deducted atomically")
 
-local dup = RollService.StartRoll(plr, "BasicEgg", 0.5)
+local dup = RollService.StartRoll(plr, 0.5)
 Runner.assertEq(dup.ok, false, "Concurrent roll blocked")
 
 Runner.assertEq(RollService.FinishRoll(plr, 999).ok, false, "Rejects non-string rollId")
@@ -133,13 +131,13 @@ for k, _ in pairs(data.PetInventory) do countPets += 1; uid = k end
 Runner.assertEq(countPets, 1, "Hatched 1 pet into inventory")
 
 -- ClearPlayer auto-finalizes active roll
-data.EggInventory.BasicEgg = 1
-local res2 = RollService.StartRoll(plr, "BasicEgg", 1.5) -- > 1 clamps safely
+local res2 = RollService.StartRoll(plr, 1.5) -- > 1 clamps safely
 Runner.assertEq(res2.ok, true, "Meter > 1 clamps safely")
 RollService.ClearPlayer(plr)
 local countAfterClear = 0
 for _ in pairs(data.PetInventory) do countAfterClear += 1 end
 Runner.assertEq(countAfterClear, 2, "ClearPlayer finalizes active roll")
+Runner.assertEq(#data.RecentPets, 2, "RecentPets tracks rolled models for anti-repeat")
 
 -- Plot flow
 local plotIdx = PlotService.AssignPlot(plr)
@@ -161,12 +159,27 @@ Runner.assertEq(PlotService.PickUpPet(plr, 0).ok, false, "PickUpPet rejects pad 
 
 local placeRes = PlotService.PlacePet(plr, uid, 1)
 Runner.assertEq(placeRes.ok, true, "Placed pet on pad 1")
+local moneyBeforeTick = data.Money
 PlotService.TickIncome(3.0)
-Runner.assertTrue(data.PendingPlotCash > 0, "Plot generates passive income")
-local claimRes = PlotService.ClaimIncome(plr)
-Runner.assertEq(claimRes.ok, true, "Claims pending plot cash")
-Runner.assertTrue(data.Money > 100, "Money increased from claimed income")
-Runner.assertEq(data.PendingPlotCash, 0, "Pending cash reset after claim")
+Runner.assertTrue(data.Money > moneyBeforeTick, "Plot auto-claims passive income directly into Money")
+Runner.assertTrue(data.PendingPlotCash < 1, "Only sub-$1 fractional remainder stays in PendingPlotCash")
+
+-- Legacy PendingPlotCash >= 1 auto-flushes on AssignPlot and fractional ticks accumulate to whole dollars
+local legacyPlayer = { UserId = 299, Name = "LegacyCash" }
+local legacyData = PlayerDataService.LoadPlayer(legacyPlayer)
+legacyData.PendingPlotCash = 12.5
+local legacyMoneyStart = legacyData.Money
+Runner.assertEq(PlotService.AssignPlot(legacyPlayer), 2, "Assigned plot 2 to legacy player")
+Runner.assertEq(legacyData.Money, legacyMoneyStart + 12, "AssignPlot auto-claims whole legacy PendingPlotCash")
+Runner.assertEq(legacyData.PendingPlotCash, 0.5, "AssignPlot keeps sub-$1 remainder")
+legacyData.PetInventory["pet-frac"] = { petId = "Wolf", name = "Wolf", rarity = "Common", mutation = "None", finalIncome = 0.4 }
+PlotService.PlacePet(legacyPlayer, "pet-frac", 1)
+PlotService.TickIncome(1.0)
+Runner.assertEq(legacyData.Money, legacyMoneyStart + 12, "Sub-$1 total (0.9) waits before crediting whole dollar")
+PlotService.TickIncome(1.0)
+Runner.assertEq(legacyData.Money, legacyMoneyStart + 13, "Fractional income auto-claims once >= $1")
+PlotService.ReleasePlot(legacyPlayer)
+PlayerDataService.UnloadPlayer(legacyPlayer)
 
 -- Move pet to pad 2, PickUpPet, EquipBest, SellPet
 local moveRes = PlotService.PlacePet(plr, uid, 2)
@@ -465,16 +478,12 @@ local MockEnum = {
 local plotsFolder = makeMockInstance("Folder", "Plots")
 local plot1Model = makeMockInstance("Model", "Plot_1")
 plot1Model.Parent = plotsFolder
-local ownerSign = makeMockInstance("TextLabel", "OwnerSign")
-ownerSign.Parent = plot1Model
-local cashSign = makeMockInstance("TextLabel", "CashSign")
-cashSign.Parent = plot1Model
 local padsFolder = makeMockInstance("Folder", "Pads")
 padsFolder.Parent = plot1Model
 local padsByIndex: { [number]: any } = {}
 for i = 1, 16 do
 	local p = makeMockInstance("Part", "Pad_" .. tostring(i))
-	p.Transparency = if i <= 8 then 0 else 0.7
+	p.Transparency = 1
 	p.Parent = padsFolder
 	padsByIndex[i] = p
 end
@@ -531,24 +540,24 @@ Runner.assertEq(visPlotSvc.PlacePet(visPlayer, "pet-vis-1", 1).ok, true, "Placed
 
 local petVisualBefore = padsByIndex[1]:FindFirstChild("PetVisual")
 Runner.assertTrue(petVisualBefore ~= nil, "PetVisual created on Pad_1 after PlacePet")
-Runner.assertEq(padsByIndex[9].Transparency, 0, "Pad_9 unlocked when FenceLevel=2")
-Runner.assertEq(padsByIndex[10].Transparency, 0, "Pad_10 unlocked when FenceLevel=2")
+Runner.assertEq(petVisualBefore:FindFirstChildWhichIsA("BillboardGui"), nil, "PetVisual has no BillboardGui label")
+Runner.assertEq(padsByIndex[9].Transparency, 1, "Pad_9 stays invisible when FenceLevel=2")
+Runner.assertEq(padsByIndex[10].Transparency, 1, "Pad_10 stays invisible when FenceLevel=2")
 
+local visMoneyBefore = visData.Money
 local destroysBeforeTick = destroyCount
 visPlotSvc.TickIncome(2.0)
 local petVisualAfter = padsByIndex[1]:FindFirstChild("PetVisual")
 Runner.assertEq(petVisualAfter, petVisualBefore, "TickIncome preserves existing PetVisual without recreating it")
 Runner.assertEq(destroyCount, destroysBeforeTick, "TickIncome does not destroy PetVisual")
-Runner.assertEq(cashSign.Text, "$10", "TickIncome updates CashSign.Text")
+Runner.assertEq(visData.Money, visMoneyBefore + 10, "TickIncome auto-claims $10 directly to Money")
 
 visPlotSvc.ReleasePlot(visPlayer)
 Runner.assertEq(padsByIndex[1]:FindFirstChild("PetVisual"), nil, "ReleasePlot destroys PetVisual")
-Runner.assertEq(cashSign.Text, "$0", "ReleasePlot resets CashSign.Text to $0")
-Runner.assertEq(ownerSign.Text, "Empty Plot", "ReleasePlot resets OwnerSign.Text")
-Runner.assertEq(padsByIndex[1].Transparency, 0, "ReleasePlot keeps Pad_1..8 transparency at 0")
-Runner.assertEq(padsByIndex[8].Transparency, 0, "ReleasePlot keeps Pad_8 transparency at 0")
-Runner.assertEq(padsByIndex[9].Transparency, 0.7, "ReleasePlot resets Pad_9 transparency to 0.7")
-Runner.assertEq(padsByIndex[10].Transparency, 0.7, "ReleasePlot resets Pad_10 transparency to 0.7")
+Runner.assertEq(padsByIndex[1].Transparency, 1, "ReleasePlot keeps Pad_1..8 invisible")
+Runner.assertEq(padsByIndex[8].Transparency, 1, "ReleasePlot keeps Pad_8 invisible")
+Runner.assertEq(padsByIndex[9].Transparency, 1, "ReleasePlot keeps Pad_9 invisible")
+Runner.assertEq(padsByIndex[10].Transparency, 1, "ReleasePlot keeps Pad_10 invisible")
 
 -- 3D Animal Model cloning path in PlotService
 local clonedModelFlag = false
