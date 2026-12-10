@@ -19,6 +19,21 @@ return {
 	SlopeEndY = 50,
 	TrackHalfWidth = 70,
 	TrainCooldown = 0.45,
+	Training = {
+		RepInterval = 0.5,
+		KeepHandsOnBar = true,
+		TapBonus = {
+			Image = "",
+			MinDelay = 4,
+			MaxDelay = 6,
+			Lifetime = 5,
+			ExtraReps = 1,
+			SpreadX = 0.2,
+			SpreadY = 0.16,
+			Size = 0.2,
+			Color = Color3.fromRGB(196, 72, 255),
+		},
+	},
 	PlotTickInterval = 1.0,
 	Economy = {
 		IncomeTickInterval = 1,

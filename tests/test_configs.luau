@@ -15,6 +15,7 @@ local function loadConfigTree()
 		"LevelConfig",
 		"StandsConfig",
 		"FenceConfig",
+		"SoundsConfig",
 	}
 	local fakeParent: { [string]: any } = {}
 	for _, name in ipairs(order) do
@@ -52,6 +53,18 @@ Runner.assertEq(cfg.GameConfig.SlopeStartY, 1448, "SlopeStartY must be 1448")
 Runner.assertEq(cfg.GameConfig.SlopeEndZ, -3200, "SlopeEndZ must be -3200")
 Runner.assertEq(cfg.GameConfig.SlopeEndY, 50, "SlopeEndY must be 50")
 Runner.assertEq(cfg.GameConfig.TrackHalfWidth, 70, "TrackHalfWidth must be 70")
+
+-- 0b. Training config & SoundsConfig
+Runner.assertEq(cfg.GameConfig.Training.RepInterval, 0.5, "Training.RepInterval is 0.5")
+Runner.assertEq(cfg.GameConfig.Training.KeepHandsOnBar, true, "Training.KeepHandsOnBar is true")
+Runner.assertEq(cfg.GameConfig.Training.TapBonus.MinDelay, 4, "TapBonus.MinDelay is 4")
+Runner.assertEq(cfg.GameConfig.Training.TapBonus.MaxDelay, 6, "TapBonus.MaxDelay is 6")
+Runner.assertEq(cfg.GameConfig.Training.TapBonus.Lifetime, 5, "TapBonus.Lifetime is 5")
+Runner.assertEq(cfg.GameConfig.Training.TapBonus.ExtraReps, 1, "TapBonus.ExtraReps is 1")
+for _, sndName in ipairs({ "CameraWhoosh", "LevelUp", "XpTick", "TapBonusAppear", "TapBonusClaim", "TapBonusBurst", "TapBonusXp" }) do
+	local snd = cfg.SoundsConfig.Get(sndName)
+	Runner.assertTrue(snd ~= nil and string.find(snd.SoundId, "rbxassetid://", 1, true) == 1, "Missing SoundId for " .. sndName)
+end
 
 -- 1. AreasConfig has all 19 areas with continuous distances & visual slope
 Runner.assertEq(cfg.AreasConfig.Count(), 19, "Expected 19 zones")

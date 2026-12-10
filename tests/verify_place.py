@@ -166,7 +166,7 @@ def main():
         assert training_area is not None, f"Plot_{i}.TrainingArea missing"
         training_spot = find_descendant(training_area, "TrainingSpot")
         assert training_spot is not None, f"Plot_{i}.TrainingArea.TrainingSpot missing"
-        assert find_descendant(training_area, "TrainPrompt") is not None, f"Plot_{i}.TrainingArea.TrainPrompt missing"
+        assert find_descendant(training_area, "TrainPrompt") is None, f"Plot_{i}.TrainingArea.TrainPrompt should be removed"
         assert find_descendant(training_area, "StandModel") is not None, f"Plot_{i}.TrainingArea.StandModel missing"
         upgrade_btn = find_child(training_area, "UpgradeButton")
         assert upgrade_btn is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
@@ -316,12 +316,12 @@ def main():
     for p in sorted((SRC / "ReplicatedStorage/Shared").glob("*.luau")):
         verify_script(shared, p.stem, "ModuleScript", p, f"Shared.{p.stem}")
 
-    for ev in ("Data_Sync", "Notify", "Train_SetState"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus"):
         el = find_child(rem, ev)
         assert el is not None and el.attrib.get("class") == "RemoteEvent", f"Missing RemoteEvent {ev}"
 
     for fn in (
-        "Train_Rep", "Roll_Start", "Roll_Finish",
+        "Train_Rep", "Training_TapBonus", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",

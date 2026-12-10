@@ -1153,7 +1153,6 @@ def build():
                             "ProximityPrompt", "Script", "LocalScript", "ModuleScript"
                         ):
                             parent_el.remove(ch)
-                training_spot.append(make_prompt("TrainPrompt", "Train", "Training Stand", 12.0))
 
                 if upgrade_btn is not None:
                     ub_cf = read_cf(upgrade_btn)
@@ -1336,11 +1335,11 @@ def build():
     rep.append(sh_folder)
 
     rem_folder, _ = make_item("Folder", "Remotes")
-    for ev in ("Data_Sync", "Notify", "Train_SetState"):
+    for ev in ("Data_Sync", "Notify", "Train_SetState", "Training_Bonus"):
         el, _ = make_item("RemoteEvent", ev)
         rem_folder.append(el)
     for fn in (
-        "Train_Rep", "Roll_Start", "Roll_Finish",
+        "Train_Rep", "Training_TapBonus", "Roll_Start", "Roll_Finish",
         "Shop_BuyEgg", "Shop_BuyTrail", "Shop_EquipTrail", "Shop_BuyStand", "Player_SetThrowPower",
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
