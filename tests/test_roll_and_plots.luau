@@ -15,7 +15,7 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages",
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages", "RewardsConfig",
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
 	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
@@ -26,7 +26,7 @@ local remotesFolder: { [string]: any } = {
 }
 function remotesFolder:WaitForChild(name: string)
 	if not remotesFolder[name] then
-		local remote: { [string]: any } = { Name = name, OnServerInvoke = nil }
+		local remote: { [string]: any } = { Name = name, OnServerInvoke = nil, FireClient = function() end }
 		remote.OnServerEvent = {
 			Connect = function(_, fn: (...any) -> ())
 				remote._serverEventFn = fn
@@ -274,7 +274,7 @@ local fakePlayersService = {
 }
 
 local serverFolder: { [string]: any } = {}
-local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService" }
+local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService" }
 for _, m in ipairs(serverModules) do
 	serverFolder[m] = { Name = m, _path = "src/ServerScriptService/" .. m .. ".luau" }
 end
@@ -343,6 +343,9 @@ local function makeMockPlayer(userId: number, name: string)
 	end
 	function p:SetAttribute(k: string, v: any)
 		p._attrs[k] = v
+	end
+	function p:GetAttribute(k: string)
+		return p._attrs[k]
 	end
 	return p
 end

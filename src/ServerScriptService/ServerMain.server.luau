@@ -4,19 +4,25 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
+local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ShopService = require(script.Parent:WaitForChild("ShopService"))
 local TrainingService = require(script.Parent:WaitForChild("TrainingService"))
 local RollService = require(script.Parent:WaitForChild("RollService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
+local RewardService = require(script.Parent:WaitForChild("RewardService"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 
 ShopService.Init(PlayerDataService)
 TrainingService.Init(PlayerDataService)
 RollService.Init(PlayerDataService)
 PlotService.Init(PlayerDataService)
+RewardService.Init(PlayerDataService, PlotService.ComputeBasePlotIncomePerSec)
+LeaderboardService.Init(PlayerDataService)
 
 local function applyPlayerTrail(player: Player)
 	local char = player.Character
@@ -212,6 +218,39 @@ bindRF("Plot_UpgradeStand", function(player)
 	return res
 end)
 
+local rewardsSyncEvent = getOrCreateRE("Rewards_Sync")
+local function syncRewards(player: Player)
+	local state = RewardService.GetRewardState(player)
+	if state and typeof((rewardsSyncEvent :: any).FireClient) == "function" then
+		rewardsSyncEvent:FireClient(player, state)
+	end
+end
+
+bindRF("Rewards_GetState", function(player)
+	return RewardService.GetRewardState(player)
+end)
+
+bindRF("Rewards_ClaimGift", function(player, slotIndex)
+	local res = RewardService.ClaimFreeGift(player, slotIndex)
+	if res and res.ok and typeof((rewardsSyncEvent :: any).FireClient) == "function" then
+		rewardsSyncEvent:FireClient(player, res.state or RewardService.GetRewardState(player))
+	end
+	return res
+end)
+
+bindRF("Rewards_ClaimDaily", function(player)
+	local res = RewardService.ClaimDailyReward(player)
+	if res and res.ok and typeof((rewardsSyncEvent :: any).FireClient) == "function" then
+		rewardsSyncEvent:FireClient(player, res.state or RewardService.GetRewardState(player))
+	end
+	return res
+end)
+
+RollService.SetOnRollFinished(function(player: Player, _pet: any)
+	LeaderboardService.UpdatePlayerScores(player, false)
+	syncRewards(player)
+end)
+
 local trainSetStateEvent = getOrCreateRE("Train_SetState")
 trainSetStateEvent.OnServerEvent:Connect(function(player: Player, active: any)
 	if not player or not player:IsDescendantOf(game) then
@@ -252,15 +291,35 @@ local function spawnAtSummit(player: Player, character: Model)
 	applyPlayerTrail(player)
 end
 
+local activeBoostMaskByUser: { [number]: number } = {}
+
 local function onPlayerAdded(player: Player)
 	PlayerDataService.LoadPlayer(player)
 	if not player:IsDescendantOf(game) then
 		PlayerDataService.UnloadPlayer(player)
 		return
 	end
+	if typeof((player :: any).GetAttribute) == "function" and player:GetAttribute("DataLoadFailed") == true then
+		PlayerDataService.NotifyPlayer(
+			player,
+			"Warning: Could not load saved data! Progress this session will not overwrite your save.",
+			Color3.fromRGB(255, 195, 70)
+		)
+	end
+	local offline = PlotService.ApplyOfflineEarnings(player)
 	local plotIdx = PlotService.AssignPlot(player)
 	player:SetAttribute("PlotIndex", plotIdx or 0)
+	RewardService.OnPlayerJoined(player, offline.amount, offline.seconds)
 	PlayerDataService.SyncPlayer(player)
+	syncRewards(player)
+	if offline.amount > 0 then
+		PlayerDataService.NotifyPlayer(
+			player,
+			("Welcome back! Your plot earned $%s while away!"):format(NumberFormat.Format(offline.amount)),
+			Color3.fromRGB(120, 245, 130)
+		)
+	end
+	task.spawn(LeaderboardService.UpdatePlayerScores, player, true)
 
 	player.CharacterAdded:Connect(function(char)
 		task.defer(spawnAtSummit, player, char)
@@ -277,8 +336,11 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	remoteCooldowns[player.UserId] = nil
+	activeBoostMaskByUser[player.UserId] = nil
 	RollService.ClearPlayer(player)
 	TrainingService.ClearPlayer(player)
+	RewardService.ClearPlayer(player)
+	LeaderboardService.UpdatePlayerScores(player, true)
 	PlotService.ReleasePlot(player)
 	PlayerDataService.UnloadPlayer(player)
 end)
@@ -286,21 +348,40 @@ end)
 game:BindToClose(function()
 	for _, p in ipairs(Players:GetPlayers()) do
 		RollService.ClearPlayer(p)
+		RewardService.ClearPlayer(p)
 		PlayerDataService.SavePlayer(p)
 	end
 end)
 
--- Passive income tick + periodic sync & autosave
+task.spawn(LeaderboardService.RefreshBoards)
+
+-- Passive income tick + periodic sync, autosave, and leaderboard refresh
 task.spawn(function()
 	local elapsedAutoSave = 0
+	local elapsedLeaderboard = 0
 	local lastTick = os.clock()
+	local lbInterval = GameConfig.LeaderboardRefreshInterval or 60
 	while true do
 		task.wait(GameConfig.PlotTickInterval)
 		local now = os.clock()
 		local dt = now - lastTick
 		lastTick = now
+		local nowEpoch = os.time()
 		PlotService.TickIncome(dt)
 		for _, p in ipairs(Players:GetPlayers()) do
+			local pData = PlayerDataService.GetData(p)
+			if pData and typeof(pData.ActiveBoosts) == "table" then
+				local ab = pData.ActiveBoosts
+				local mask = (if (ab.LuckExpiresAt or 0) > nowEpoch then 1 else 0)
+					+ (if (ab.MoneyExpiresAt or 0) > nowEpoch then 2 else 0)
+					+ (if (ab.XpExpiresAt or 0) > nowEpoch then 4 else 0)
+				local prevMask = activeBoostMaskByUser[p.UserId]
+				if prevMask ~= nil and bit32.band(prevMask, bit32.bnot(mask)) ~= 0 then
+					PlotService.RefreshPlayer(p)
+					syncRewards(p)
+				end
+				activeBoostMaskByUser[p.UserId] = mask
+			end
 			PlayerDataService.SyncPlayer(p)
 		end
 		elapsedAutoSave += dt
@@ -309,6 +390,16 @@ task.spawn(function()
 			for _, p in ipairs(Players:GetPlayers()) do
 				task.spawn(PlayerDataService.SavePlayer, p)
 			end
+		end
+		elapsedLeaderboard += dt
+		if elapsedLeaderboard >= lbInterval then
+			elapsedLeaderboard = 0
+			task.spawn(function()
+				for _, p in ipairs(Players:GetPlayers()) do
+					LeaderboardService.UpdatePlayerScores(p, true)
+				end
+				LeaderboardService.RefreshBoards()
+			end)
 		end
 	end
 end)
