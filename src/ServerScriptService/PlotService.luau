@@ -184,6 +184,26 @@ local function isDescendantOfFolder(inst: any, ancestor: any): boolean
 	return false
 end
 
+local function setTrainingSpotVisualVisible(trainingArea: Instance, visible: boolean)
+	local trainingSpot = trainingArea:FindFirstChild("TrainingSpot")
+	if not trainingSpot or typeof((trainingSpot :: any).FindFirstChild) ~= "function" then
+		return
+	end
+	local visual = trainingSpot:FindFirstChild("Visual")
+	if not visual then
+		return
+	end
+	local targetTransparency = if visible then 0 else 1
+	local items = if typeof((visual :: any).GetDescendants) == "function"
+		then visual:GetDescendants()
+		else visual:GetChildren()
+	for _, item in ipairs(items) do
+		if item:IsA("BasePart") then
+			item.Transparency = targetTransparency
+		end
+	end
+end
+
 local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	local trainingArea = plotModel:FindFirstChild("TrainingArea")
 	if not trainingArea then
@@ -191,6 +211,7 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	end
 	local standModel = trainingArea:FindFirstChild("StandModel")
 	if not standModel then
+		setTrainingSpotVisualVisible(trainingArea, false)
 		return
 	end
 
@@ -203,12 +224,14 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	end
 
 	if not ownedBar or ownedBar <= 0 then
+		setTrainingSpotVisualVisible(trainingArea, false)
 		return
 	end
 
 	local standsFolder = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("PullUpStands") else nil
 	local template = if standsFolder then standsFolder:FindFirstChild(tostring(ownedBar)) else nil
 	if not template or typeof((template :: any).Clone) ~= "function" then
+		setTrainingSpotVisualVisible(trainingArea, false)
 		return
 	end
 
@@ -258,6 +281,7 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	end
 
 	clone.Parent = standModel
+	setTrainingSpotVisualVisible(trainingArea, true)
 end
 
 function PlotService.Init(dataService: any)

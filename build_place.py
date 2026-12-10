@@ -217,8 +217,17 @@ def make_spawn_location(
     pos: tuple[float, float, float],
     color: tuple[int, int, int],
     transparency: float = 0.0,
+    can_collide: bool = True,
 ) -> ET.Element:
-    spawn = make_part(name, size, pos, color, transparency=transparency, cls="SpawnLocation")
+    spawn = make_part(
+        name,
+        size,
+        pos,
+        color,
+        transparency=transparency,
+        can_collide=can_collide,
+        cls="SpawnLocation",
+    )
     props = spawn.find("Properties")
     assert props is not None
     add_bool(props, "Neutral", True)
@@ -921,7 +930,7 @@ def build():
         summit.append(summit_walls)
     ws.append(summit)
 
-    spawn = make_spawn_location("SummitSpawn", (12, 1, 12), (0, 1450.5, -25), (120, 220, 255), transparency=0.4)
+    spawn = make_spawn_location("SummitSpawn", (12, 1, 12), (0, 1450.5, -25), (120, 220, 255), transparency=1.0, can_collide=False)
     ws.append(spawn)
 
     # Launch Ramp dead-center at rim facing -Z
@@ -979,7 +988,7 @@ def build():
     stands_folder = find_child(ref.rep, "PullUpStands")
     stand1_src = find_child(stands_folder, "1") if stands_folder is not None else None
 
-    plot_positions = [(-95, 1450, 18), (-48, 1450, 24), (0, 1450, 36), (48, 1450, 24), (95, 1450, 18)]
+    plot_positions = [(-96, 1450, 36), (-48, 1450, 36), (0, 1450, 36), (48, 1450, 36), (96, 1450, 36)]
     for p_idx, (px, py, pz) in enumerate(plot_positions, start=1):
         pm, _ = make_item("Model", f"Plot_{p_idx}")
         pm.append(make_part("Floor", (38, 1, 44), (px, py + 0.5, pz), (105, 150, 95), material=1280, transparency=1.0, can_collide=False))

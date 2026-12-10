@@ -116,18 +116,33 @@ def main():
     assert summit_spawn.attrib.get("class") == "SpawnLocation", "SummitSpawn must be SpawnLocation"
     neutral = get_prop(summit_spawn, "Neutral")
     assert neutral is not None and neutral.text == "true", "SummitSpawn.Neutral must be true"
+    summit_spawn_tr = get_prop(summit_spawn, "Transparency")
+    assert summit_spawn_tr is not None and float(summit_spawn_tr.text) == 1.0, "SummitSpawn must be invisible"
+    summit_spawn_cc = get_prop(summit_spawn, "CanCollide")
+    assert summit_spawn_cc is not None and summit_spawn_cc.text == "false", "SummitSpawn must have CanCollide=false"
     assert abs(get_cframe_y(summit_spawn) - 1450.5) < 0.1, "SummitSpawn must be at Y=1450.5"
 
     plots = find_child(ws, "Plots")
     assert plots is not None, "Plots folder missing"
     plot_items = [c for c in plots if c.tag == "Item"]
     assert len(plot_items) == 5, f"Expected 5 plots, got {len(plot_items)}"
+    expected_floor_size = None
+    expected_back_z = None
     for i in range(1, 6):
         plot = find_child(plots, f"Plot_{i}")
         assert plot is not None, f"Plot_{i} missing"
         floor = find_child(plot, "Floor")
         assert floor is not None, f"Plot_{i}.Floor missing"
         assert abs(get_cframe_y(floor) - 1450.5) < 0.1, f"Plot_{i} must be at Y=1450"
+        floor_sz = get_prop(floor, "size")
+        assert floor_sz is not None, f"Plot_{i}.Floor missing size"
+        fsz = tuple(float(floor_sz.find(a).text) for a in "XYZ")
+        if expected_floor_size is None:
+            expected_floor_size = fsz
+        else:
+            assert all(abs(a - b) < 1e-4 for a, b in zip(fsz, expected_floor_size)), (
+                f"Plot_{i}.Floor size {fsz} differs from Plot_1 {expected_floor_size}"
+            )
         floor_tr = get_prop(floor, "Transparency")
         assert floor_tr is not None and float(floor_tr.text) == 1.0, f"Plot_{i}.Floor must be invisible"
         sp = find_child(plot, "SpawnPoint")
@@ -156,6 +171,13 @@ def main():
         upgrade_btn = find_child(training_area, "UpgradeButton")
         assert upgrade_btn is not None, f"Plot_{i}.TrainingArea.UpgradeButton missing"
         floor_z = float(get_prop(floor, "CFrame").find("Z").text)
+        back_z = floor_z + fsz[2] * 0.5
+        if expected_back_z is None:
+            expected_back_z = back_z
+        else:
+            assert abs(back_z - expected_back_z) < 1e-4, (
+                f"Plot_{i} back Z={back_z} differs from Plot_1 {expected_back_z}"
+            )
         sf_z = float(get_prop(sign_face, "CFrame").find("Z").text)
         ub_z = float(get_prop(upgrade_btn, "CFrame").find("Z").text)
         ts_z = float(get_prop(training_spot, "CFrame").find("Z").text)

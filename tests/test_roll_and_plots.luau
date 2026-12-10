@@ -696,7 +696,22 @@ local function makeMockPlot(idx: number)
 	local priceBb: any = { Name = "PriceBillboard", FindFirstChild = function(_, n) if n == "Holder" then return holder end return nil end }
 	local priceAnchor: any = { Name = "PriceAnchor", FindFirstChild = function(_, n) if n == "PriceBillboard" then return priceBb end return nil end }
 	local upgBtn: any = { Name = "UpgradeButton", FindFirstChild = function(_, n) if n == "PriceAnchor" then return priceAnchor end return nil end }
-	local tSpot: any = { Name = "TrainingSpot", Position = Vector3.new(-8.5, 1450.15, -12.5), Size = Vector3.new(0.25, 10, 10) }
+	local line1 = makeMockInstance("Part", "Line")
+	line1.Transparency = 0
+	local line2 = makeMockInstance("Part", "Line")
+	line2.Transparency = 0
+	local visualFolder = makeMockInstance("Folder", "Visual")
+	line1.Parent = visualFolder
+	line2.Parent = visualFolder
+	local tSpot: any = {
+		Name = "TrainingSpot",
+		Position = Vector3.new(-8.5, 1450.15, -12.5),
+		Size = Vector3.new(0.25, 10, 10),
+		FindFirstChild = function(_, n: string)
+			if n == "Visual" then return visualFolder end
+			return nil
+		end,
+	}
 	local trainArea: any = {
 		Name = "TrainingArea",
 		FindFirstChild = function(_, n)
@@ -717,6 +732,7 @@ local function makeMockPlot(idx: number)
 		_bbPrice = bbPrice,
 		_bbXp = bbXp,
 		_standModelChildren = standModelChildren,
+		_visualLines = { line1, line2 },
 		SetAttribute = function(_, k: string, v: any) attrs[k] = v end,
 		GetAttribute = function(_, k: string) return attrs[k] end,
 		FindFirstChild = function(_, n: string)
@@ -829,6 +845,8 @@ local standPlotSvc = Runner.loadLuau("src/ServerScriptService/PlotService.luau",
 })
 standPlotSvc.Init(standPDS)
 Runner.assertEq(#standPlot1._standModelChildren, 0, "Init clears StandModel on unowned plots")
+Runner.assertEq(standPlot1._visualLines[1].Transparency, 1, "Init hides TrainingSpot.Visual Line 1 on unowned plots")
+Runner.assertEq(standPlot1._visualLines[2].Transparency, 1, "Init hides TrainingSpot.Visual Line 2 on unowned plots")
 Runner.assertEq(standPlot1._attrs.OwnerUserId, 0, "Init sets unowned plot OwnerUserId = 0")
 Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "Init sets unowned plot OwnedBar = 1")
 Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "Init sets unowned plot FenceLevel = 0")
@@ -841,6 +859,8 @@ Runner.assertEq(standPlot1._attrs.OwnerUserId, 909, "AssignPlot sets OwnerUserId
 Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "AssignPlot sets OwnedBar = 1 attribute")
 Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "AssignPlot sets FenceLevel = 0 attribute")
 Runner.assertEq(#standPlot1._standModelChildren, 1, "StandModel has 1 cloned stand on AssignPlot")
+Runner.assertEq(standPlot1._visualLines[1].Transparency, 0, "AssignPlot shows TrainingSpot.Visual Line 1")
+Runner.assertEq(standPlot1._visualLines[2].Transparency, 0, "AssignPlot shows TrainingSpot.Visual Line 2")
 Runner.assertEq(standPlot1._standModelChildren[1].Name, "1", "StandModel cloned PullUpStands['1']")
 Runner.assertNear(standPlot1._standModelChildren[1]._scale, 1.2, 1e-4, "Cloned stand scaled by 1.2")
 Runner.assertTrue(standPlot1._standModelChildren[1]._pivotedTo ~= nil, "Cloned stand positioned via PivotTo")
@@ -895,6 +915,8 @@ Runner.assertEq(standPlot1._bbXp.Text, "MAX STAND", "Max stand Xp shows MAX STAN
 -- ReleasePlot clears StandModel and resets attributes
 standPlotSvc.ReleasePlot(standPlr)
 Runner.assertEq(#standPlot1._standModelChildren, 0, "ReleasePlot clears StandModel children")
+Runner.assertEq(standPlot1._visualLines[1].Transparency, 1, "ReleasePlot hides TrainingSpot.Visual Line 1")
+Runner.assertEq(standPlot1._visualLines[2].Transparency, 1, "ReleasePlot hides TrainingSpot.Visual Line 2")
 Runner.assertEq(standPlot1._attrs.OwnerUserId, 0, "ReleasePlot resets OwnerUserId to 0")
 Runner.assertEq(standPlot1._attrs.OwnedBar, 1, "ReleasePlot resets OwnedBar to 1")
 Runner.assertEq(standPlot1._attrs.FenceLevel, 0, "ReleasePlot resets FenceLevel to 0")
