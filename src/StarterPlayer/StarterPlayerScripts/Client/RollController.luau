@@ -18,6 +18,7 @@ local RollMeterMath = require(Shared:WaitForChild("RollMeterMath"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local ThrowAnimMath = require(Shared:WaitForChild("ThrowAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
+local ClientAudio = require(script.Parent:WaitForChild("ClientAudio"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
 local RollStart = Remotes:WaitForChild("Roll_Start") :: RemoteFunction
@@ -26,6 +27,10 @@ local RollFinish = Remotes:WaitForChild("Roll_Finish") :: RemoteFunction
 local RollController = {}
 local isRolling = false
 local isAiming = false
+
+local function playRollSound(name: string, volumeOverride: number?, pitchOverride: number?)
+	ClientAudio.PlaySound(name, volumeOverride, pitchOverride)
+end
 
 type CharRig = {
 	motorsByPart: { [string]: Motor6D },
@@ -895,8 +900,9 @@ function RollController.Init(rootGui: ScreenGui)
 
 			local musicFolder = ReplicatedStorage:FindFirstChild("Music")
 			local throwSfx = if musicFolder then musicFolder:FindFirstChild("ThrowSequence") else nil
-			if throwSfx and throwSfx:IsA("Sound") then
-				throwSfx.Volume = 0.45
+			local sfxMult = ClientAudio.GetSoundsMultiplier()
+			if throwSfx and throwSfx:IsA("Sound") and sfxMult > 0 then
+				throwSfx.Volume = 0.45 * sfxMult
 				throwSfx:Play()
 			end
 
@@ -964,6 +970,7 @@ function RollController.Init(rootGui: ScreenGui)
 
 			trailCfg = TrailsConfig.Get(res.trailId or ClientState.Data.EquippedTrail)
 			local releaseHandPos = getHandThrowPosition(session.rig, session.standPos)
+			playRollSound("CameraWhoosh", 0.55)
 			emitBurst(releaseHandPos, {
 				Count = 18,
 				Color = activeZone.Color,
@@ -1023,6 +1030,7 @@ function RollController.Init(rootGui: ScreenGui)
 					zoneBanner.Text = ("%s %s"):format(activeZone.Emoji, string.upper(activeZone.Name))
 					zoneBanner.TextColor3 = activeZone.Color
 					punchGui(zoneBanner, 0.28, 0.35)
+					playRollSound("TapBonusBurst", 0.45, 1.0 + math.min(0.6, (activeZone.Index or 1) * 0.04))
 					if eggVisual then
 						eggVisual:Destroy()
 					end
@@ -1047,6 +1055,8 @@ function RollController.Init(rootGui: ScreenGui)
 					else
 						cam.CFrame = targetCamCf
 					end
+					local speedRamp = math.sin(math.clamp(alpha, 0, 1) * math.pi) * 10
+					cam.FieldOfView = prevFov + speedRamp
 				end
 				if alpha >= 1 then
 					break
@@ -1086,6 +1096,10 @@ function RollController.Init(rootGui: ScreenGui)
 			if not finishRes or not finishRes.ok then
 				ClientState.Notify((finishRes and finishRes.error) or "Could not finish roll", Color3.fromRGB(255, 95, 95))
 				return
+			end
+			if finishRes.pet and typeof(finishRes.pet) == "table" then
+				res.pet.autoSold = finishRes.pet.autoSold
+				res.pet.autoSellValue = finishRes.pet.autoSellValue
 			end
 
 			-- Setup ScreenFX overlay for hatch & reveal
@@ -1336,7 +1350,8 @@ function RollController.Init(rootGui: ScreenGui)
 			local camDiff = startCamCf.Position - eggCenter
 			local baseCamAngle = math.atan2(camDiff.X, camDiff.Z)
 
-			skipRequested = false
+			local isShortCutscene = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Cutscenes == "Short"
+			skipRequested = isShortCutscene
 			local hatchDuration = EggHatchMath.DEFAULT_DURATION
 			local hatchStart = os.clock()
 			local lastBurst = 0
@@ -1401,6 +1416,7 @@ function RollController.Init(rootGui: ScreenGui)
 			end
 
 			spawnExplodeFX(eggCenter, spot, eggHeight, mainColor, accentColor)
+			playRollSound("TapBonusClaim", 0.65, 1.05)
 			fxFlash(Color3.new(1, 1, 1), 0.92, 0.8)
 			fxRing(accentColor, 0.8, 60)
 			task.delay(0.12, function()
@@ -1444,14 +1460,14 @@ function RollController.Init(rootGui: ScreenGui)
 			hatchMut.Text = sizePrefix .. mutText .. string.upper(res.pet.rarity) .. luckyText
 			hatchMut.TextColor3 = rar.Color
 			hatchMut.Visible = false
-			hatchBody.Text = ("Zone: %s  |  $%s/s"):format(res.zoneName, NumberFormat.Format(res.pet.finalIncome))
+			hatchBody.Text = ("Zone: %s  |  $%s/s"):format(res.zoneName, NumberFormat.Format(res.pet.finalIncome)) .. (if res.pet.autoSold then ("  •  AUTO-SOLD +$" .. NumberFormat.Format(res.pet.autoSellValue or 0)) else "")
 			hatchBody.Visible = false
 			hatchCard.Visible = true
 			punchGui(hatchCard, 0.35, 0.5)
 
 			-- Allow click/tap to continue after skip delay
 			local revealTapped = false
-			local revealStart = os.clock()
+			local revealStart = if isShortCutscene then (os.clock() - 1.1) else os.clock()
 			local lockedIn = false
 			inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 				if gameProcessed then
@@ -1464,7 +1480,7 @@ function RollController.Init(rootGui: ScreenGui)
 				end
 			end)
 
-			local totalRevealDuration = 1.1 + EggHatchMath.DEFAULT_SHOW_TIME
+			local totalRevealDuration = if isShortCutscene then (1.1 + 2.2) else (1.1 + EggHatchMath.DEFAULT_SHOW_TIME)
 			while not revealTapped do
 				local t = os.clock() - revealStart
 
@@ -1498,6 +1514,14 @@ function RollController.Init(rootGui: ScreenGui)
 						fxFlash(rar.Color, 0.35, 0.6)
 						fxRing(rar.Color, 0.8, 60)
 						punchFOV(8, 0.06, 0.5)
+						if res.pet.isLuckyCatch or rar.Glow then
+							playRollSound("LevelUp", 0.85, 1.0)
+						else
+							playRollSound("TapBonusXp", 0.55, 1.25)
+						end
+						if res.pet.autoSold then
+							ClientState.Notify("Auto-sold for $" .. NumberFormat.Format(res.pet.autoSellValue or 0), UIStyle.Colors.MoneyText)
+						end
 						emitBurst(petBoxCenter, {
 							Count = 70,
 							Color = rar.Color,

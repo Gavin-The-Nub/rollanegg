@@ -9,6 +9,7 @@ Runner.installShims()
 local CLIENT_DIR = "src/StarterPlayer/StarterPlayerScripts/Client"
 local CLIENT_FILES = {
 	"ClientState.luau",
+	"ClientAudio.luau",
 	"UIStyle.luau",
 	"HUDController.luau",
 	"TrainingController.luau",
@@ -216,5 +217,156 @@ Runner.assertTrue(string.find(rollSrc, "ThrowAnimMath", 1, true) ~= nil, "RollCo
 Runner.assertTrue(string.find(rollSrc, "RollStrip", 1, true) ~= nil, "RollController must reference RollStrip")
 Runner.assertTrue(string.find(rollSrc, "TAP TO THROW!", 1, true) ~= nil, "RollController must display TAP TO THROW!")
 Runner.assertTrue(string.find(rollSrc, "SliderPill", 1, true) ~= nil, "RollController must build vertical SliderPill")
+
+-- 7. Unit-test ClientAudio.GetMusicVolume / GetSoundsMultiplier / ApplyMusicVolume with mocked ClientState & SoundsConfig
+local mockSoundsConfig = Runner.loadLuau("src/ReplicatedStorage/Config/SoundsConfig.luau")
+local mockClientState = {
+	Data = {
+		Settings = {
+			MusicEnabled = true,
+			MusicVolume = 100,
+			SoundsEnabled = true,
+			SoundsVolume = 100,
+			Cutscenes = "Full",
+		},
+	},
+}
+local mockBgmSound = {
+	Volume = 0,
+	IsA = function(_, cls: string)
+		return cls == "Sound"
+	end,
+}
+local mockMusicFolder = {
+	FindFirstChild = function(_, name: string)
+		if name == "Music" then
+			return mockBgmSound
+		end
+		return nil
+	end,
+}
+local mockConfigFolder = {
+	WaitForChild = function(_, name: string)
+		if name == "SoundsConfig" then
+			return { _mod = mockSoundsConfig }
+		end
+		return nil
+	end,
+}
+local mockRepStorage = {
+	WaitForChild = function(_, name: string)
+		if name == "Config" then
+			return mockConfigFolder
+		end
+		return nil
+	end,
+	FindFirstChild = function(_, name: string)
+		if name == "Music" then
+			return mockMusicFolder
+		end
+		return nil
+	end,
+}
+local mockClientFolder = {
+	WaitForChild = function(_, name: string)
+		if name == "ClientState" then
+			return { _mod = mockClientState }
+		end
+		return nil
+	end,
+}
+local mockSoundService = {}
+local createdSounds: { any } = {}
+local ClientAudio = Runner.loadLuau(CLIENT_DIR .. "/ClientAudio.luau", {
+	game = {
+		GetService = function(_, svc: string)
+			if svc == "ReplicatedStorage" then
+				return mockRepStorage
+			elseif svc == "SoundService" then
+				return mockSoundService
+			end
+			return {}
+		end,
+	},
+	Instance = {
+		new = function(cls: string)
+			assert(cls == "Sound", "Expected Sound instance")
+			local s = {
+				Name = "",
+				SoundId = "",
+				Volume = 0,
+				PlaybackSpeed = 1,
+				Parent = nil :: any,
+				Played = false,
+				Ended = {
+					Once = function(_, _fn) end,
+				},
+				Play = function(self: any)
+					self.Played = true
+				end,
+				Destroy = function(self: any)
+					self.Parent = nil
+				end,
+			}
+			table.insert(createdSounds, s)
+			return s
+		end,
+	},
+	task = {
+		delay = function(_sec: number, _fn: () -> ()) end,
+	},
+	script = { Parent = mockClientFolder },
+	require = function(target: any)
+		if typeof(target) == "table" and target._mod ~= nil then
+			return target._mod
+		end
+		error("Unexpected require: " .. tostring(target))
+	end,
+})
+
+Runner.assertNear(ClientAudio.GetMusicVolume(), 0.22, 1e-4, "Default music volume at 100% is 0.22")
+Runner.assertNear(ClientAudio.GetSoundsMultiplier(), 1.0, 1e-4, "Default sounds multiplier at 100% is 1.0")
+
+mockClientState.Data.Settings.MusicVolume = 50
+mockClientState.Data.Settings.SoundsVolume = 40
+Runner.assertNear(ClientAudio.GetMusicVolume(), 0.11, 1e-4, "Music volume at 50% is 0.11")
+Runner.assertNear(ClientAudio.GetSoundsMultiplier(), 0.4, 1e-4, "Sounds multiplier at 40% is 0.4")
+
+mockClientState.Data.Settings.MusicEnabled = false
+mockClientState.Data.Settings.SoundsEnabled = false
+Runner.assertEq(ClientAudio.GetMusicVolume(), 0, "Music volume is 0 when MusicEnabled is false")
+Runner.assertEq(ClientAudio.GetSoundsMultiplier(), 0, "Sounds multiplier is 0 when SoundsEnabled is false")
+
+mockClientState.Data.Settings.MusicEnabled = true
+mockClientState.Data.Settings.MusicVolume = 200
+mockClientState.Data.Settings.SoundsEnabled = true
+mockClientState.Data.Settings.SoundsVolume = -10
+Runner.assertNear(ClientAudio.GetMusicVolume(), 0.22, 1e-4, "Music volume clamps to 100%")
+Runner.assertEq(ClientAudio.GetSoundsMultiplier(), 0, "Sounds multiplier clamps to 0%")
+
+mockClientState.Data.Settings = nil :: any
+Runner.assertNear(ClientAudio.GetMusicVolume(), 0.22, 1e-4, "Fallback music volume when Settings missing")
+Runner.assertEq(ClientAudio.GetSoundsMultiplier(), 1, "Fallback sounds multiplier when Settings missing")
+
+mockClientState.Data.Settings = {
+	MusicEnabled = true,
+	MusicVolume = 50,
+	SoundsEnabled = true,
+	SoundsVolume = 100,
+	Cutscenes = "Full",
+}
+ClientAudio.ApplyMusicVolume()
+Runner.assertNear(mockBgmSound.Volume, 0.11, 1e-4, "ApplyMusicVolume sets Music.Music.Volume")
+
+mockClientState.Data.Settings.SoundsVolume = 50
+ClientAudio.PlaySound("LevelUp", 0.8, 1.2)
+Runner.assertEq(#createdSounds, 1, "PlaySound creates Sound when enabled")
+Runner.assertNear(createdSounds[1].Volume, 0.4, 1e-4, "PlaySound scales volume by SoundsMultiplier")
+Runner.assertNear(createdSounds[1].PlaybackSpeed, 1.2, 1e-4, "PlaySound applies pitchOverride")
+Runner.assertEq(createdSounds[1].Played, true, "PlaySound calls Play()")
+
+mockClientState.Data.Settings.SoundsEnabled = false
+ClientAudio.PlaySound("LevelUp")
+Runner.assertEq(#createdSounds, 1, "PlaySound skips when SoundsEnabled is false")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

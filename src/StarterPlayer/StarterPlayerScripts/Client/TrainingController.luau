@@ -2,7 +2,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -12,11 +11,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
-local SoundsConfig = require(Config:WaitForChild("SoundsConfig"))
 local EggHatchMath = require(Shared:WaitForChild("EggHatchMath"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local PullUpAnimMath = require(Shared:WaitForChild("PullUpAnimMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
+local ClientAudio = require(script.Parent:WaitForChild("ClientAudio"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
 local TrainRep: RemoteFunction
@@ -40,39 +39,7 @@ type CharRig = {
 local rigCache: { [Model]: CharRig } = {}
 
 local function playSound(name: string, volumeOverride: number?, pitchOverride: number?)
-	local entry = SoundsConfig.Get(name)
-	if not entry then
-		return
-	end
-	local snd = Instance.new("Sound")
-	snd.Name = "TrainSFX_" .. name
-	snd.SoundId = entry.SoundId
-	snd.Volume = volumeOverride or entry.Volume
-	local pitch = pitchOverride
-	if not pitch then
-		if typeof(entry.Pitch) == "table" then
-			local lo = entry.Pitch[1] or 1
-			local hi = entry.Pitch[2] or lo
-			pitch = lo + math.random() * (hi - lo)
-		elseif typeof(entry.Pitch) == "number" then
-			pitch = entry.Pitch
-		else
-			pitch = 1
-		end
-	end
-	snd.PlaybackSpeed = pitch :: number
-	snd.Parent = SoundService
-	snd:Play()
-	snd.Ended:Once(function()
-		if snd.Parent then
-			snd:Destroy()
-		end
-	end)
-	task.delay(6, function()
-		if snd.Parent then
-			snd:Destroy()
-		end
-	end)
+	ClientAudio.PlaySound(name, volumeOverride, pitchOverride)
 end
 
 local function getCharRig(char: Model): CharRig
