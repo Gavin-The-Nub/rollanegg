@@ -292,7 +292,7 @@ def make_stall_billboard(
     add_str(lprops, "Text", text)
     add_color3(lprops, "TextColor3", *color)
     add_font_face(lprops, "rbxasset://fonts/families/LuckiestGuy.json", 400, "Normal")
-    lbl.append(make_ui_stroke(5.0, (0, 0, 0)))
+    lbl.append(make_ui_stroke(0.12, (0, 0, 0), stroke_sizing_mode=1))
     bb.append(lbl)
     return bb
 
@@ -425,6 +425,19 @@ def make_plot_owner_billboard(px: float, py: float, pz: float) -> ET.Element:
     return anchor
 
 
+def make_stud_part(
+    name: str,
+    size: tuple[float, float, float],
+    pos: tuple[float, float, float],
+    color: tuple[int, int, int],
+) -> ET.Element:
+    """Create a Plastic part with Universal (5) studs on all six faces."""
+    part = make_part(name, size, pos, color, material=272, top_surface=5)
+    for surf in ("BottomSurface", "FrontSurface", "BackSurface", "LeftSurface", "RightSurface"):
+        set_prop(part, "token", surf, "5")
+    return part
+
+
 def build_leaderboards_model() -> ET.Element:
     leaderboards, _ = make_item("Model", "Leaderboards")
     board_specs = (
@@ -440,9 +453,13 @@ def build_leaderboards_model() -> ET.Element:
 
     for model_name, title, bz, accent_col in board_specs:
         bm, _ = make_item("Model", model_name)
-        bm.append(make_part("FrameBack", (1.0, 14.4, 19.2), (119.5, 1457.6, bz), (24, 26, 34)))
-        bm.append(make_part("AccentTrim", (0.4, 14.6, 19.6), (119.7, 1457.6, bz), accent_col, material=288))
-        screen = make_part("BoardScreen", (1.0, 13.6, 18.0), (118.5, 1457.6, bz), (30, 34, 46))
+        bm.append(make_stud_part("BasePlinth", (2.2, 1.0, 20.4), (118.9, 1450.5, bz), (52, 56, 70)))
+        bm.append(make_stud_part("FrameBack", (1.0, 13.8, 19.8), (119.5, 1457.9, bz), (38, 42, 54)))
+        bm.append(make_stud_part("AccentTrim", (1.6, 1.0, 20.2), (118.6, 1464.4, bz), accent_col))
+        bm.append(make_stud_part("BottomBeam", (1.6, 0.8, 20.2), (118.6, 1451.4, bz), accent_col))
+        bm.append(make_stud_part("LeftPillar", (1.6, 12.1, 1.0), (118.6, 1457.85, bz - 9.5), accent_col))
+        bm.append(make_stud_part("RightPillar", (1.6, 12.1, 1.0), (118.6, 1457.85, bz + 9.5), accent_col))
+        screen = make_stud_part("BoardScreen", (1.0, 12.1, 18.0), (118.5, 1457.85, bz), (30, 34, 46))
 
         gui, gprops = make_item("SurfaceGui", "BoardGui")
         ET.SubElement(gprops, "Ref", {"name": "Adornee"}).text = screen.attrib["referent"]
@@ -1477,6 +1494,11 @@ def build():
                         xp_lbl = find_child(holder, "Xp")
                         if xp_lbl is not None:
                             set_prop(xp_lbl, "string", "Text", "+2 XP / rep")
+                    if price_bb is not None:
+                        for st in price_bb.iter("Item"):
+                            if st.attrib.get("class") == "UIStroke":
+                                set_prop(st, "float", "Thickness", "0.12")
+                                set_prop(st, "token", "StrokeSizingMode", "1")
 
             stand_model, _ = make_item("Model", "StandModel")
             if stand1_src is not None:
@@ -1663,6 +1685,7 @@ def build():
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
         "Rewards_GetState", "Rewards_ClaimGift", "Rewards_ClaimDaily",
+        "Settings_Update", "Settings_RedeemCode",
     ):
         el, _ = make_item("RemoteFunction", fn)
         rem_folder.append(el)

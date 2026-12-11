@@ -16,6 +16,8 @@ local RollService = require(script.Parent:WaitForChild("RollService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local RewardService = require(script.Parent:WaitForChild("RewardService"))
 local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local SettingsService = require(script.Parent:WaitForChild("SettingsService"))
 
 ShopService.Init(PlayerDataService)
 TrainingService.Init(PlayerDataService)
@@ -128,8 +130,34 @@ local function bindRF(name: string, fn: (Player, ...any) -> any, cooldownSec: nu
 	end
 end
 
--- TrainingService enforces GameConfig.TrainCooldown internally
+local rewardsSyncEvent = getOrCreateRE("Rewards_Sync")
+local function syncRewards(player: Player)
+	local state = RewardService.GetRewardState(player)
+	if state and typeof((rewardsSyncEvent :: any).FireClient) == "function" then
+		rewardsSyncEvent:FireClient(player, state)
+	end
+end
+
+SettingsService.Init(PlayerDataService, function(player: Player)
+	syncRewards(player)
+end)
+
+MonetizationService.Init(PlayerDataService, {
+	OnProductGranted = function(player: Player, _spec: any)
+		syncRewards(player)
+		PlotService.RefreshOwnerBillboard(player)
+	end,
+	OnPassUpdated = function(player: Player)
+		PlotService.RefreshOwnerBillboard(player)
+	end,
+})
+MonetizationService.BindMarketplace()
+
+-- TrainingService enforces GameConfig.TrainCooldown internally; require active training state
 bindRF("Train_Rep", function(player)
+	if not TrainingService.IsTraining(player) then
+		return { ok = false, error = "Not currently training" }
+	end
 	return TrainingService.TrainRep(player)
 end, 0)
 
@@ -148,7 +176,7 @@ bindRF("Roll_Start", function(player, meterOrEgg, reqPower)
 		syncRewards(player)
 	end
 	return res
-end)
+end, 0.2)
 
 bindRF("Roll_Finish", function(player, rollId)
 	return RollService.FinishRoll(player, rollId)
@@ -200,11 +228,11 @@ end)
 
 bindRF("Plot_SellAll", function(player)
 	return PlotService.SellAllBackpack(player)
-end)
+end, 0.5)
 
 bindRF("Plot_EquipBest", function(player)
 	return PlotService.EquipBest(player)
-end)
+end, 0.5)
 
 bindRF("Plot_UpgradeFence", function(player)
 	local res = ShopService.UpgradeFence(player)
@@ -221,14 +249,6 @@ bindRF("Plot_UpgradeStand", function(player)
 	end
 	return res
 end)
-
-local rewardsSyncEvent = getOrCreateRE("Rewards_Sync")
-local function syncRewards(player: Player)
-	local state = RewardService.GetRewardState(player)
-	if state and typeof((rewardsSyncEvent :: any).FireClient) == "function" then
-		rewardsSyncEvent:FireClient(player, state)
-	end
-end
 
 bindRF("Rewards_GetState", function(player)
 	return RewardService.GetRewardState(player)
@@ -250,6 +270,14 @@ bindRF("Rewards_ClaimDaily", function(player)
 	return res
 end)
 
+bindRF("Settings_Update", function(player, patch)
+	return SettingsService.UpdateSettings(player, patch)
+end)
+
+bindRF("Settings_RedeemCode", function(player, rawCode)
+	return SettingsService.RedeemCode(player, rawCode)
+end)
+
 RollService.SetOnRollFinished(function(player: Player, _pet: any, isNewBestLuck: boolean)
 	if isNewBestLuck == true then
 		task.spawn(LeaderboardService.UpdatePlayerScores, player, true)
@@ -258,6 +286,7 @@ RollService.SetOnRollFinished(function(player: Player, _pet: any, isNewBestLuck:
 end)
 
 local trainSetStateEvent = getOrCreateRE("Train_SetState")
+local lastTrainToggleByUser: { [number]: number } = {}
 trainSetStateEvent.OnServerEvent:Connect(function(player: Player, active: any)
 	if not player or not player:IsDescendantOf(game) then
 		return
@@ -265,8 +294,26 @@ trainSetStateEvent.OnServerEvent:Connect(function(player: Player, active: any)
 	if typeof(active) ~= "boolean" then
 		return
 	end
-	if active and not PlotService.GetPlotIndex(player) then
+	local now = tick()
+	local prev = lastTrainToggleByUser[player.UserId]
+	if prev ~= nil and (now - prev) < 0.1 then
 		return
+	end
+	lastTrainToggleByUser[player.UserId] = now
+	if active then
+		local plotIdx = PlotService.GetPlotIndex(player)
+		if not plotIdx then
+			return
+		end
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local plots = Workspace:FindFirstChild("Plots")
+		local plot = if plots then plots:FindFirstChild("Plot_" .. tostring(plotIdx)) else nil
+		local trainingArea = if plot then plot:FindFirstChild("TrainingArea") else nil
+		local spot = if trainingArea then trainingArea:FindFirstChild("TrainingSpot") :: BasePart? else nil
+		if hrp and spot and (hrp.Position - spot.Position).Magnitude > 32 then
+			return
+		end
 	end
 	TrainingService.SetTrainingState(player, active)
 end)
@@ -275,7 +322,7 @@ local function spawnAtSummit(player: Player, character: Model)
 	local hrp = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = GameConfig.WalkSpeed
+		humanoid.WalkSpeed = SettingsService.GetWalkSpeed(player)
 	end
 	if hrp then
 		local plotIdx = PlotService.GetPlotIndex(player)
@@ -315,6 +362,7 @@ local function onPlayerAdded(player: Player)
 	local offline = PlotService.ApplyOfflineEarnings(player)
 	local plotIdx = PlotService.AssignPlot(player)
 	player:SetAttribute("PlotIndex", plotIdx or 0)
+	task.spawn(MonetizationService.SyncGamePasses, player)
 	RewardService.OnPlayerJoined(player, offline.amount, offline.seconds)
 	PlayerDataService.SyncPlayer(player)
 	syncRewards(player)
@@ -342,6 +390,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	remoteCooldowns[player.UserId] = nil
+	lastTrainToggleByUser[player.UserId] = nil
 	activeBoostMaskByUser[player.UserId] = nil
 	RollService.ClearPlayer(player)
 	TrainingService.ClearPlayer(player)
@@ -356,8 +405,8 @@ game:BindToClose(function()
 	for _, p in ipairs(Players:GetPlayers()) do
 		RollService.ClearPlayer(p)
 		RewardService.ClearPlayer(p)
-		PlayerDataService.SavePlayer(p)
 	end
+	PlayerDataService.SaveAllAndWait(25)
 end)
 
 task.spawn(LeaderboardService.RefreshBoards)
