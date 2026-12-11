@@ -17,6 +17,8 @@ local function loadConfigTree()
 		"FenceConfig",
 		"SoundsConfig",
 		"RewardsConfig",
+		"MonetizationConfig",
+		"CodesConfig",
 	}
 	local fakeParent: { [string]: any } = {}
 	for _, name in ipairs(order) do
@@ -164,5 +166,16 @@ Runner.assertEq(cfg.RewardsConfig.FreeGifts[8].UnlockSeconds, 1740, "FreeGift 8 
 Runner.assertEq(#cfg.RewardsConfig.DailyRewards, 7, "Expected 7 DailyRewards")
 Runner.assertEq(cfg.RewardsConfig.ComputeCashReward({ BaseMin = 1000, IncomeSeconds = 60 }, 5), 1000, "Cash reward respects BaseMin")
 Runner.assertEq(cfg.RewardsConfig.ComputeCashReward({ BaseMin = 1000, IncomeSeconds = 60 }, 100), 6000, "Cash reward scales with plot $/s")
+
+-- 9. CodesConfig
+local CodesConfig = cfg.CodesConfig
+Runner.assertTrue(typeof(CodesConfig.List) == "table" and #CodesConfig.List >= 2, "CodesConfig.List should contain starter codes")
+for _, entry in ipairs(CodesConfig.List) do
+	Runner.assertTrue(typeof(entry.Code) == "string" and entry.Code == string.upper(entry.Code), "Code must be uppercase")
+	Runner.assertTrue(typeof(entry.Label) == "string" and entry.Label ~= "", "Code must have non-empty Label")
+	Runner.assertTrue((entry.Cash or 0) > 0 or entry.Boost ~= nil, "Code must grant Cash or a Boost")
+end
+Runner.assertTrue(CodesConfig.Get(" release ") ~= nil, "CodesConfig.Get should trim and uppercase")
+Runner.assertEq(CodesConfig.Get("DOES_NOT_EXIST_999"), nil, "Unknown code should return nil")
 
 print("ALL CONFIG TESTS PASSED")

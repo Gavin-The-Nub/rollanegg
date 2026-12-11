@@ -29,6 +29,35 @@ function Boosts.GetTimedMultiplier(data: any, kind: "Luck" | "Money" | "Xp", now
 	return 1
 end
 
+function Boosts.ApplyTimedBoost(
+	data: any,
+	boostSpec: { Kind: string, Mult: number, DurationSeconds: number }?,
+	nowEpoch: number?
+)
+	if typeof(data) ~= "table" or typeof(boostSpec) ~= "table" then
+		return
+	end
+	if typeof(data.ActiveBoosts) ~= "table" then
+		data.ActiveBoosts = { LuckMult = 1, LuckExpiresAt = 0, MoneyMult = 1, MoneyExpiresAt = 0, XpMult = 1, XpExpiresAt = 0 }
+	end
+	local now = nowEpoch or os.time()
+	local multKey = boostSpec.Kind .. "Mult"
+	local expKey = boostSpec.Kind .. "ExpiresAt"
+	local curMult = data.ActiveBoosts[multKey] or 1
+	local curExp = data.ActiveBoosts[expKey] or 0
+	if curExp > now and curMult == boostSpec.Mult then
+		data.ActiveBoosts[expKey] = curExp + boostSpec.DurationSeconds
+	elseif curExp > now and curMult > boostSpec.Mult then
+		-- Preserve stronger active multiplier and extend its remaining time proportionally
+		local rem = curExp - now
+		local bonus = math.floor(boostSpec.DurationSeconds * (boostSpec.Mult / curMult))
+		data.ActiveBoosts[expKey] = now + rem + math.max(1, bonus)
+	else
+		data.ActiveBoosts[multKey] = boostSpec.Mult
+		data.ActiveBoosts[expKey] = now + boostSpec.DurationSeconds
+	end
+end
+
 function Boosts.GetTrailMultiplier(trailId: string?): number
 	local trail = TrailsConfig.Get(trailId)
 	return if trail then math.max(1, trail.XpMultiplier) else 1

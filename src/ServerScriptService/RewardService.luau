@@ -2,7 +2,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RewardsConfig = require(Config:WaitForChild("RewardsConfig"))
+local Boosts = require(Shared:WaitForChild("Boosts"))
 
 local RewardService = {}
 local playerData: any = nil
@@ -66,27 +68,7 @@ local function getPlotBaseIncome(player: Player, data: any): number
 end
 
 local function applyBoost(data: any, boostSpec: any, now: number)
-	if not boostSpec then
-		return
-	end
-	if typeof(data.ActiveBoosts) ~= "table" then
-		data.ActiveBoosts = { LuckMult = 1, LuckExpiresAt = 0, MoneyMult = 1, MoneyExpiresAt = 0, XpMult = 1, XpExpiresAt = 0 }
-	end
-	local multKey = boostSpec.Kind .. "Mult"
-	local expKey = boostSpec.Kind .. "ExpiresAt"
-	local curMult = data.ActiveBoosts[multKey] or 1
-	local curExp = data.ActiveBoosts[expKey] or 0
-	if curExp > now and curMult == boostSpec.Mult then
-		data.ActiveBoosts[expKey] = curExp + boostSpec.DurationSeconds
-	elseif curExp > now and curMult > boostSpec.Mult then
-		-- Preserve stronger active multiplier and extend its remaining time proportionally
-		local rem = curExp - now
-		local bonus = math.floor(boostSpec.DurationSeconds * (boostSpec.Mult / curMult))
-		data.ActiveBoosts[expKey] = now + rem + math.max(1, bonus)
-	else
-		data.ActiveBoosts[multKey] = boostSpec.Mult
-		data.ActiveBoosts[expKey] = now + boostSpec.DurationSeconds
-	end
+	Boosts.ApplyTimedBoost(data, boostSpec, now)
 end
 
 local function applyLuckyThrows(data: any, ltSpec: any)

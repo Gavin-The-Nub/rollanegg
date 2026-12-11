@@ -294,4 +294,18 @@ Runner.assertEq(Boosts.GetPlayerXpMultiplier(fakePlr, boostData, 1500), 4, "XP m
 Runner.assertEq(Boosts.GetLuckRolls(fakePlr, boostData, 1500), 10, "Luck rolls combine gamepass (2x) * timed (5x)")
 Runner.assertEq(Boosts.GetLuckRolls(fakePlr), 2, "1-arg GetLuckRolls remains backward compatible")
 
+-- Boosts.ApplyTimedBoost stacking & replacement
+local boostProfile: { [string]: any } = { ActiveBoosts = {} }
+Boosts.ApplyTimedBoost(boostProfile, { Kind = "Luck", Mult = 2, DurationSeconds = 300 }, 1000)
+Runner.assertEq(boostProfile.ActiveBoosts.LuckMult, 2, "Should set initial 2x Luck multiplier")
+Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1300, "Should set LuckExpiresAt to 1300")
+Boosts.ApplyTimedBoost(boostProfile, { Kind = "Luck", Mult = 2, DurationSeconds = 120 }, 1050)
+Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1420, "Same-tier boost should extend expiry")
+Boosts.ApplyTimedBoost(boostProfile, { Kind = "Luck", Mult = 5, DurationSeconds = 60 }, 1050)
+Runner.assertEq(boostProfile.ActiveBoosts.LuckMult, 5, "Higher-tier boost should upgrade multiplier")
+Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1110, "Higher-tier boost should reset expiry to now + DurationSeconds")
+Boosts.ApplyTimedBoost(boostProfile, { Kind = "Luck", Mult = 2, DurationSeconds = 100 }, 1060)
+Runner.assertEq(boostProfile.ActiveBoosts.LuckMult, 5, "Lower-tier boost should preserve stronger multiplier")
+Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1150, "Lower-tier boost should extend expiry proportionally")
+
 print("ALL SHARED TESTS PASSED")
