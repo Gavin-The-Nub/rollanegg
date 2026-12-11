@@ -84,22 +84,20 @@ local function createSettingsSender()
 		return pendingAllOff or next(pendingAutoSell) ~= nil or next(pendingScalars) ~= nil
 	end
 
-	local function takeNextBatch(): ({ [string]: any }?, boolean, string?, boolean?)
+	local function takeNextBatch(): ({ [string]: any }?, string?, boolean?)
 		if not hasWork() then
-			return nil, false, nil, nil
+			return nil, nil, nil
 		end
 		local patch: { [string]: any } = {}
 		for k, v in pairs(pendingScalars) do
 			patch[k] = v
 			pendingScalars[k] = nil
 		end
-		local sentAllOff = false
 		local sentRarity: string? = nil
 		local sentRarityEnabled: boolean? = nil
 
 		if pendingAllOff then
 			pendingAllOff = false
-			sentAllOff = true
 			patch.AutoSellAllOff = true
 		elseif next(pendingAutoSell) ~= nil then
 			local rName, enabled = next(pendingAutoSell)
@@ -110,7 +108,7 @@ local function createSettingsSender()
 				patch.AutoSellRarity = { rarity = rName, enabled = enabled }
 			end
 		end
-		return patch, sentAllOff, sentRarity, sentRarityEnabled
+		return patch, sentRarity, sentRarityEnabled
 	end
 
 	local function flushLoop()
@@ -122,7 +120,7 @@ local function createSettingsSender()
 				-- Small coalescing window for burst clicks
 				task.wait(0.03)
 			end
-			local patch, sentAllOff, sentRarity, sentRarityEnabled = takeNextBatch()
+			local patch, sentRarity, sentRarityEnabled = takeNextBatch()
 			if not patch then
 				break
 			end
@@ -142,7 +140,7 @@ local function createSettingsSender()
 					scalarOverrides[k] = nil
 				end
 			end
-			if sentAllOff and pendingAllOff == false and next(pendingAutoSell) == nil then
+			if not pendingAllOff and next(pendingAutoSell) == nil then
 				allOffOverride = false
 			end
 			if sentRarity ~= nil and pendingAutoSell[sentRarity] == nil and autoSellOverrides[sentRarity] == sentRarityEnabled then
@@ -160,6 +158,9 @@ local function createSettingsSender()
 	end
 
 	return {
+		SetPreviewOverride = function(key: string, value: any)
+			scalarOverrides[key] = value
+		end,
 		QueueScalar = function(key: string, value: any)
 			pendingScalars[key] = value
 			scalarOverrides[key] = value
@@ -713,12 +714,18 @@ local function createSliderCard(props: {
 
 	minusBtn.MouseButton1Click:Connect(function()
 		local v = math.clamp(currentVal - props.Step, props.Min, props.Max)
+		if v == currentVal then
+			return
+		end
 		applyVisual(v)
 		props.OnPreview(v)
 		props.OnCommit(v)
 	end)
 	plusBtn.MouseButton1Click:Connect(function()
 		local v = math.clamp(currentVal + props.Step, props.Min, props.Max)
+		if v == currentVal then
+			return
+		end
 		applyVisual(v)
 		props.OnPreview(v)
 		props.OnCommit(v)
@@ -975,6 +982,7 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 		OnPreview = function(v: number)
 			local s = ensureSettings()
 			s.MusicVolume = v
+			sender.SetPreviewOverride("MusicVolume", v)
 			ClientAudio.ApplyMusicVolume()
 		end,
 		OnCommit = function(v: number)
@@ -1010,6 +1018,7 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 		OnPreview = function(v: number)
 			local s = ensureSettings()
 			s.SoundsVolume = v
+			sender.SetPreviewOverride("SoundsVolume", v)
 		end,
 		OnCommit = function(v: number)
 			local s = ensureSettings()
@@ -1034,6 +1043,7 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 		OnPreview = function(v: number)
 			local s = ensureSettings()
 			s.WalkSpeed = v
+			sender.SetPreviewOverride("WalkSpeed", v)
 			applyWalkSpeed(v)
 		end,
 		OnCommit = function(v: number)
