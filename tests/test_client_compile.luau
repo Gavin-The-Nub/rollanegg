@@ -18,6 +18,7 @@ local CLIENT_FILES = {
 	"ShopController.luau",
 	"SellController.luau",
 	"RewardsController.luau",
+	"SettingsController.luau",
 	"ClientMain.client.luau",
 }
 
@@ -217,6 +218,15 @@ Runner.assertTrue(string.find(rollSrc, "ThrowAnimMath", 1, true) ~= nil, "RollCo
 Runner.assertTrue(string.find(rollSrc, "RollStrip", 1, true) ~= nil, "RollController must reference RollStrip")
 Runner.assertTrue(string.find(rollSrc, "TAP TO THROW!", 1, true) ~= nil, "RollController must display TAP TO THROW!")
 Runner.assertTrue(string.find(rollSrc, "SliderPill", 1, true) ~= nil, "RollController must build vertical SliderPill")
+
+local settingsSrc = fs.readFile(CLIENT_DIR .. "/SettingsController.luau")
+Runner.assertTrue(string.find(settingsSrc, "Settings_Update", 1, true) ~= nil, "SettingsController must reference Settings_Update")
+Runner.assertTrue(string.find(settingsSrc, "Settings_RedeemCode", 1, true) ~= nil, "SettingsController must reference Settings_RedeemCode")
+Runner.assertTrue(string.find(settingsSrc, "ApplyMusicVolume", 1, true) ~= nil, "SettingsController must call ClientAudio.ApplyMusicVolume")
+Runner.assertTrue(string.find(settingsSrc, "GlobalShadows", 1, true) ~= nil, "SettingsController must update Lighting.GlobalShadows")
+Runner.assertTrue(string.find(settingsSrc, "LocalTransparencyModifier", 1, true) ~= nil, "SettingsController must toggle plot animal LocalTransparencyModifier")
+Runner.assertTrue(string.find(settingsSrc, "RarityConfig", 1, true) ~= nil, "SettingsController must render Auto Sell from RarityConfig")
+Runner.assertTrue(string.find(settingsSrc, "ALL OFF", 1, true) ~= nil, "SettingsController must provide ALL OFF Auto Sell button")
 
 -- 7. Unit-test ClientAudio.GetMusicVolume / GetSoundsMultiplier / ApplyMusicVolume with mocked ClientState & SoundsConfig
 local mockSoundsConfig = Runner.loadLuau("src/ReplicatedStorage/Config/SoundsConfig.luau")
