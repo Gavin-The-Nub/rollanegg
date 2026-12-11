@@ -15,7 +15,7 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages", "RewardsConfig",
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages", "RewardsConfig", "MonetizationConfig", "CodesConfig",
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
 	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
@@ -293,7 +293,7 @@ local fakePlayersService = {
 }
 
 local serverFolder: { [string]: any } = {}
-local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService" }
+local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService", "MonetizationService", "SettingsService" }
 for _, m in ipairs(serverModules) do
 	serverFolder[m] = { Name = m, _path = "src/ServerScriptService/" .. m .. ".luau" }
 end
@@ -390,6 +390,9 @@ Runner.assertEq(buyRes1.ok, true, "First Shop_BuyEgg succeeds")
 local buyRes2 = remotesFolder.Shop_BuyEgg.OnServerInvoke(livePlayer, "BasicEgg", 1)
 Runner.assertEq(buyRes2.ok, false, "Immediate second Shop_BuyEgg blocked by RF cooldown")
 
+if remotesFolder.Train_SetState and remotesFolder.Train_SetState._serverEventFn then
+	remotesFolder.Train_SetState._serverEventFn(livePlayer, true)
+end
 local trainRes1 = remotesFolder.Train_Rep.OnServerInvoke(livePlayer)
 Runner.assertEq(trainRes1.ok, true, "First Train_Rep succeeds via ServerMain")
 local trainRes2 = remotesFolder.Train_Rep.OnServerInvoke(livePlayer)
