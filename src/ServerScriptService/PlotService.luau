@@ -205,6 +205,90 @@ local function setTrainingSpotVisualVisible(trainingArea: Instance, visible: boo
 	end
 end
 
+local function findStandTemplate(standsFolder: Instance?, ownedBar: number): Instance?
+	if not standsFolder or typeof((standsFolder :: any).FindFirstChild) ~= "function" then
+		return nil
+	end
+	local exact = standsFolder:FindFirstChild(tostring(ownedBar))
+	if exact and typeof((exact :: any).Clone) == "function" then
+		return exact
+	end
+	for idx = ownedBar - 1, 1, -1 do
+		local cand = standsFolder:FindFirstChild(tostring(idx))
+		if cand and typeof((cand :: any).Clone) == "function" then
+			return cand
+		end
+	end
+	return nil
+end
+
+local function hasAnyBasePart(inst: Instance): boolean
+	if typeof((inst :: any).GetDescendants) ~= "function" then
+		return false
+	end
+	for _, desc in ipairs(inst:GetDescendants()) do
+		if desc.IsA and desc:IsA("BasePart") then
+			return true
+		end
+	end
+	return false
+end
+
+local FALLBACK_ACCENT_COLORS = {
+	Color3.fromRGB(115, 210, 255),
+	Color3.fromRGB(145, 245, 110),
+	Color3.fromRGB(255, 200, 75),
+	Color3.fromRGB(210, 125, 255),
+	Color3.fromRGB(255, 105, 130),
+}
+
+local function buildFallbackStand(ownedBar: number): Model
+	local model = Instance.new("Model")
+	model.Name = "FallbackStand_" .. tostring(ownedBar)
+
+	local accent = FALLBACK_ACCENT_COLORS[((ownedBar - 1) % #FALLBACK_ACCENT_COLORS) + 1]
+	local frameColor = Color3.fromRGB(58, 64, 78)
+
+	local base = Instance.new("Part")
+	base.Name = "Base"
+	base.Size = Vector3.new(7.2, 0.5, 4.2)
+	base.Position = Vector3.new(0, 0.25, 0)
+	base.Anchored = true
+	base.CanCollide = true
+	base.Color = frameColor
+	base.Material = Enum.Material.SmoothPlastic
+	base.Parent = model
+
+	for _, side in ipairs({ { name = "LeftPillar", x = -2.9 }, { name = "RightPillar", x = 2.9 } }) do
+		local pillar = Instance.new("Part")
+		pillar.Name = side.name
+		pillar.Size = Vector3.new(0.7, 9.6, 0.7)
+		pillar.Position = Vector3.new(side.x, 5.05, 0)
+		pillar.Anchored = true
+		pillar.CanCollide = true
+		pillar.Color = frameColor
+		pillar.Material = Enum.Material.SmoothPlastic
+		pillar.Parent = model
+	end
+
+	local barFolder = Instance.new("Folder")
+	barFolder.Name = "Bar"
+	barFolder.Parent = model
+
+	local mainBar = Instance.new("Part")
+	mainBar.Name = "Main"
+	mainBar.Size = Vector3.new(6.5, 0.45, 0.45)
+	mainBar.Position = Vector3.new(0, 9.6, 0)
+	mainBar.Anchored = true
+	mainBar.CanCollide = false
+	mainBar.Color = accent
+	mainBar.Material = Enum.Material.Neon
+	mainBar.Parent = barFolder
+
+	model.PrimaryPart = base
+	return model
+end
+
 local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	local trainingArea = plotModel:FindFirstChild("TrainingArea")
 	if not trainingArea then
@@ -230,13 +314,24 @@ local function refreshStandModel(plotModel: Instance, ownedBar: number?)
 	end
 
 	local standsFolder = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("PullUpStands") else nil
-	local template = if standsFolder then standsFolder:FindFirstChild(tostring(ownedBar)) else nil
-	if not template or typeof((template :: any).Clone) ~= "function" then
-		setTrainingSpotVisualVisible(trainingArea, false)
-		return
+	local template = findStandTemplate(standsFolder, ownedBar)
+	local clone: any = if template then template:Clone() else nil
+	if not clone then
+		local ok, fallback = pcall(buildFallbackStand, ownedBar)
+		if not ok or not fallback then
+			setTrainingSpotVisualVisible(trainingArea, false)
+			return
+		end
+		clone = fallback
+	elseif typeof((clone :: any).GetDescendants) == "function" and #clone:GetDescendants() > 0 and not hasAnyBasePart(clone) then
+		clone:Destroy()
+		local ok, fallback = pcall(buildFallbackStand, ownedBar)
+		if not ok or not fallback then
+			setTrainingSpotVisualVisible(trainingArea, false)
+			return
+		end
+		clone = fallback
 	end
-
-	local clone = template:Clone() :: any
 	local barFolder = if typeof(clone.FindFirstChild) == "function" then clone:FindFirstChild("Bar") else nil
 	if typeof(clone.GetDescendants) == "function" then
 		local toDestroy: { any } = {}

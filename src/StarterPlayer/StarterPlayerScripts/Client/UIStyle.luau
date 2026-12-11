@@ -9,8 +9,16 @@ local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local IconImages = require(Config:WaitForChild("IconImages"))
+local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
 
 local UIStyle = {}
+
+UIStyle.Assets = {
+	Studs = IconImages.Studs,
+	SunrayGlow = IconImages.SunrayGlow,
+	HeaderStripes = IconImages.HeaderStripes,
+	BodyTile = IconImages.BodyTile,
+}
 
 UIStyle.Font = Font.new("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Regular, Enum.FontStyle.Normal)
 
@@ -424,7 +432,7 @@ function UIStyle.ModalPanel(
 end
 
 -- Helper to render a ReplicatedStorage Model cleanly inside a ViewportFrame
-function UIStyle.ShowModelInViewport(vp: ViewportFrame, template: Instance?, yawDeg: number?)
+function UIStyle.ShowModelInViewport(vp: ViewportFrame, template: Instance?, yawDeg: number?, mutationName: string?)
 	for _, ch in ipairs(vp:GetChildren()) do
 		ch:Destroy()
 	end
@@ -434,11 +442,30 @@ function UIStyle.ShowModelInViewport(vp: ViewportFrame, template: Instance?, yaw
 	local worldModel = Instance.new("WorldModel")
 	worldModel.Parent = vp
 
+	local mutName = if typeof(mutationName) == "string" and mutationName ~= "" and mutationName ~= "None"
+		then mutationName
+		else nil
+	local mutCfg = if mutName then MutationsConfig.Get(mutName) else nil
+	local mutTextures = if mutName then ReplicatedStorage:FindFirstChild("MutationTextures") else nil
+	local texName = if mutName == "Void" then "Ruby" else mutName
+	local texTemplate = if mutTextures and texName then mutTextures:FindFirstChild(texName) else nil
+
 	local clone = template:Clone()
 	for _, desc in ipairs(clone:GetDescendants()) do
 		if desc:IsA("BasePart") then
 			desc.Anchored = true
 			desc.CanCollide = false
+			if mutCfg and desc.Transparency < 0.99 then
+				desc.Color = desc.Color:Lerp(mutCfg.Color, 0.45)
+				if texTemplate and texTemplate:IsA("Texture") then
+					for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+						local t = texTemplate:Clone()
+						t.Face = face
+						t.Transparency = 0.55
+						t.Parent = desc
+					end
+				end
+			end
 		elseif desc:IsA("AnimationController") or desc:IsA("Trail") or desc:IsA("ParticleEmitter") then
 			desc:Destroy()
 		end
@@ -454,6 +481,205 @@ function UIStyle.ShowModelInViewport(vp: ViewportFrame, template: Instance?, yaw
 	cam.CFrame = CFrame.lookAt(boxCf.Position + Vector3.new(dist * 0.35, dist * 0.25, dist), boxCf.Position)
 	cam.Parent = vp
 	vp.CurrentCamera = cam
+end
+
+-- Cartoon orange paw print icon built from UI primitives
+function UIStyle.PawIcon(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2?, zIndex: number?): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "PawIcon"
+	holder.Size = size
+	holder.Position = pos
+	holder.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = zIndex or 45
+	holder.Parent = parent
+
+	local z = zIndex or 45
+	local padTop = Color3.fromRGB(255, 168, 52)
+	local padBot = Color3.fromRGB(242, 108, 22)
+
+	local function makeToe(xScale: number, yScale: number, wScale: number, hScale: number, rot: number)
+		local toe = Instance.new("Frame")
+		toe.Size = UDim2.fromScale(wScale, hScale)
+		toe.Position = UDim2.fromScale(xScale, yScale)
+		toe.AnchorPoint = Vector2.new(0.5, 0.5)
+		toe.Rotation = rot
+		toe.BackgroundColor3 = Color3.new(1, 1, 1)
+		toe.ZIndex = z
+		toe.Parent = holder
+		UIStyle.Corner(toe, 0, 0.5)
+		UIStyle.Stroke(toe, 1.8, UIStyle.Colors.StrokeDark)
+		UIStyle.Gradient(toe, padTop, padBot, 90)
+	end
+
+	makeToe(0.18, 0.38, 0.22, 0.28, -22)
+	makeToe(0.39, 0.21, 0.22, 0.29, -8)
+	makeToe(0.61, 0.21, 0.22, 0.29, 8)
+	makeToe(0.82, 0.38, 0.22, 0.28, 22)
+
+	local palm = Instance.new("Frame")
+	palm.Size = UDim2.fromScale(0.54, 0.46)
+	palm.Position = UDim2.fromScale(0.5, 0.68)
+	palm.AnchorPoint = Vector2.new(0.5, 0.5)
+	palm.BackgroundColor3 = Color3.new(1, 1, 1)
+	palm.ZIndex = z + 1
+	palm.Parent = holder
+	UIStyle.Corner(palm, 0, 0.45)
+	UIStyle.Stroke(palm, 2, UIStyle.Colors.StrokeDark)
+	UIStyle.Gradient(palm, padTop, padBot, 90)
+
+	return holder
+end
+
+-- Crisp white backpack silhouette icon matching topbar controls
+function UIStyle.BackpackIcon(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2?, zIndex: number?): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "BackpackIcon"
+	holder.Size = size
+	holder.Position = pos
+	holder.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = zIndex or 13
+	holder.Parent = parent
+
+	local z = zIndex or 13
+	local dark = Color3.fromRGB(18, 19, 22)
+
+	-- Top carry handle loop
+	local handle = Instance.new("Frame")
+	handle.Size = UDim2.fromScale(0.36, 0.2)
+	handle.Position = UDim2.fromScale(0.5, 0.16)
+	handle.AnchorPoint = Vector2.new(0.5, 0.5)
+	handle.BackgroundTransparency = 1
+	handle.ZIndex = z
+	handle.Parent = holder
+	UIStyle.Corner(handle, 0, 0.35)
+	UIStyle.Stroke(handle, 2.2, Color3.new(1, 1, 1))
+
+	-- Side pouches
+	for _, sideX in ipairs({ 0.16, 0.84 }) do
+		local side = Instance.new("Frame")
+		side.Size = UDim2.fromScale(0.16, 0.3)
+		side.Position = UDim2.fromScale(sideX, 0.62)
+		side.AnchorPoint = Vector2.new(0.5, 0.5)
+		side.BackgroundColor3 = Color3.new(1, 1, 1)
+		side.BorderSizePixel = 0
+		side.ZIndex = z
+		side.Parent = holder
+		UIStyle.Corner(side, 0, 0.45)
+	end
+
+	-- Main pack body
+	local body = Instance.new("Frame")
+	body.Size = UDim2.fromScale(0.62, 0.7)
+	body.Position = UDim2.fromScale(0.5, 0.55)
+	body.AnchorPoint = Vector2.new(0.5, 0.5)
+	body.BackgroundColor3 = Color3.new(1, 1, 1)
+	body.BorderSizePixel = 0
+	body.ZIndex = z + 1
+	body.Parent = holder
+	UIStyle.Corner(body, 0, 0.28)
+	UIStyle.Stroke(body, 1.5, dark)
+
+	-- Top flap zipper seam
+	local seam = Instance.new("Frame")
+	seam.Size = UDim2.fromScale(0.6, 0.08)
+	seam.Position = UDim2.fromScale(0.5, 0.38)
+	seam.AnchorPoint = Vector2.new(0.5, 0.5)
+	seam.BackgroundColor3 = dark
+	seam.BorderSizePixel = 0
+	seam.ZIndex = z + 2
+	seam.Parent = body
+	UIStyle.Corner(seam, 0, 0.5)
+
+	-- Front pocket outline
+	local pocket = Instance.new("Frame")
+	pocket.Size = UDim2.fromScale(0.56, 0.34)
+	pocket.Position = UDim2.fromScale(0.5, 0.72)
+	pocket.AnchorPoint = Vector2.new(0.5, 0.5)
+	pocket.BackgroundColor3 = Color3.new(1, 1, 1)
+	pocket.BorderSizePixel = 0
+	pocket.ZIndex = z + 2
+	pocket.Parent = body
+	UIStyle.Corner(pocket, 0, 0.28)
+	UIStyle.Stroke(pocket, 1.8, dark)
+
+	return holder
+end
+
+-- Glowing cyan/violet aura orb with concentric ring, rotating sunray glow, and sparkles
+function UIStyle.AuraIcon(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2?, zIndex: number?): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "AuraIcon"
+	holder.Size = size
+	holder.Position = pos
+	holder.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = zIndex or 7
+	holder.Parent = parent
+
+	local z = zIndex or 7
+
+	UIStyle.AddSunrays(holder, {
+		Color = Color3.fromRGB(120, 225, 255),
+		Transparency = 0.22,
+		SpeedDegPerSec = 28,
+		Scale = 1.4,
+		ZIndex = z,
+	})
+
+	local outerRing = Instance.new("Frame")
+	outerRing.Size = UDim2.fromScale(0.78, 0.78)
+	outerRing.Position = UDim2.fromScale(0.5, 0.5)
+	outerRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	outerRing.BackgroundColor3 = Color3.fromRGB(95, 210, 255)
+	outerRing.BackgroundTransparency = 0.74
+	outerRing.BorderSizePixel = 0
+	outerRing.ZIndex = z + 1
+	outerRing.Parent = holder
+	UIStyle.Corner(outerRing, 0, 0.5)
+	UIStyle.Stroke(outerRing, 2.2, Color3.fromRGB(165, 245, 255), 0.1)
+
+	local orb = Instance.new("Frame")
+	orb.Size = UDim2.fromScale(0.48, 0.48)
+	orb.Position = UDim2.fromScale(0.5, 0.5)
+	orb.AnchorPoint = Vector2.new(0.5, 0.5)
+	orb.BackgroundColor3 = Color3.new(1, 1, 1)
+	orb.BorderSizePixel = 0
+	orb.ZIndex = z + 2
+	orb.Parent = holder
+	UIStyle.Corner(orb, 0, 0.5)
+	UIStyle.Stroke(orb, 2, UIStyle.Colors.StrokeDark)
+	UIStyle.Gradient(orb, Color3.fromRGB(155, 245, 255), Color3.fromRGB(110, 105, 255), 135)
+
+	local shine = Instance.new("Frame")
+	shine.Size = UDim2.fromScale(0.32, 0.32)
+	shine.Position = UDim2.fromScale(0.36, 0.34)
+	shine.AnchorPoint = Vector2.new(0.5, 0.5)
+	shine.BackgroundColor3 = Color3.new(1, 1, 1)
+	shine.BackgroundTransparency = 0.2
+	shine.BorderSizePixel = 0
+	shine.ZIndex = z + 3
+	shine.Parent = orb
+	UIStyle.Corner(shine, 0, 0.5)
+
+	for _, sp in ipairs({
+		{ x = 0.16, y = 0.22, s = 0.18 },
+		{ x = 0.84, y = 0.74, s = 0.15 },
+	}) do
+		local star = Instance.new("Frame")
+		star.Size = UDim2.fromScale(sp.s, sp.s)
+		star.Position = UDim2.fromScale(sp.x, sp.y)
+		star.AnchorPoint = Vector2.new(0.5, 0.5)
+		star.Rotation = 45
+		star.BackgroundColor3 = Color3.fromRGB(220, 250, 255)
+		star.BorderSizePixel = 0
+		star.ZIndex = z + 3
+		star.Parent = holder
+		UIStyle.Corner(star, 0, 0.2)
+	end
+
+	return holder
 end
 
 -- Connects a stall's ProximityPrompt, ZonePad auto-open/close, and ActivationCircle pulse to a modal panel.
@@ -596,6 +822,191 @@ function UIStyle.AttachResponsiveScale(
 	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 	bindCamera()
 	return uiScale
+end
+
+function UIStyle.AddStuds(
+	parent: GuiObject,
+	props: {
+		Corner: number?,
+		TileSize: number?,
+		Transparency: number?,
+		Color: Color3?,
+		ZIndex: number?,
+	}?
+): ImageLabel
+	local cfg = props or {}
+	local tileSize = cfg.TileSize or 64
+	local trans = cfg.Transparency or 0.65
+	local col = cfg.Color or Color3.new(1, 1, 1)
+	local z = cfg.ZIndex or parent.ZIndex
+
+	local overlay = Instance.new("ImageLabel")
+	overlay.Name = "StudOverlay"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundTransparency = 1
+	overlay.BorderSizePixel = 0
+	overlay.Image = UIStyle.Assets.Studs
+	overlay.ScaleType = Enum.ScaleType.Tile
+	overlay.TileSize = UDim2.fromOffset(tileSize, tileSize)
+	overlay.ImageTransparency = trans
+	overlay.ImageColor3 = col
+	overlay.ZIndex = z
+	overlay.Parent = parent
+	if cfg.Corner and cfg.Corner > 0 then
+		UIStyle.Corner(overlay, cfg.Corner)
+	end
+
+	return overlay
+end
+
+function UIStyle.AddStripes(
+	parent: GuiObject,
+	props: {
+		Corner: number?,
+		Rotation: number?,
+		Transparency: number?,
+		ZIndex: number?,
+	}?
+): Frame
+	local cfg = props or {}
+	local z = cfg.ZIndex or (parent.ZIndex + 1)
+
+	local stripes = Instance.new("Frame")
+	stripes.Name = "StripesOverlay"
+	stripes.Size = UDim2.fromScale(1, 1)
+	stripes.BackgroundColor3 = Color3.new(1, 1, 1)
+	stripes.BackgroundTransparency = cfg.Transparency or 0.9
+	stripes.BorderSizePixel = 0
+	stripes.ZIndex = z
+	stripes.Parent = parent
+	if cfg.Corner and cfg.Corner > 0 then
+		UIStyle.Corner(stripes, cfg.Corner)
+	end
+
+	local keypoints: { NumberSequenceKeypoint } = {}
+	for i = 0, 9 do
+		local transparent = (i % 2 == 0)
+		table.insert(keypoints, NumberSequenceKeypoint.new(i / 10, if transparent then 1 else 0))
+		local nextT = math.min((i + 1) / 10 - 0.001, 1)
+		table.insert(keypoints, NumberSequenceKeypoint.new(nextT, if transparent then 1 else 0))
+	end
+	keypoints[#keypoints] = NumberSequenceKeypoint.new(1, 0)
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new(Color3.new(1, 1, 1))
+	grad.Rotation = cfg.Rotation or 20
+	grad.Transparency = NumberSequence.new(keypoints)
+	grad.Parent = stripes
+
+	return stripes
+end
+
+function UIStyle.AddShine(
+	parent: GuiObject,
+	props: {
+		Corner: number?,
+		Rotation: number?,
+		ZIndex: number?,
+		Interval: number?,
+		Duration: number?,
+		PeakTransparency: number?,
+	}?
+): Frame
+	local cfg = props or {}
+	local z = cfg.ZIndex or (parent.ZIndex + 1)
+	local interval = cfg.Interval or 3.5
+	local duration = cfg.Duration or 0.85
+	local peakTrans = cfg.PeakTransparency or 0.72
+
+	local shine = Instance.new("Frame")
+	shine.Name = "ShineOverlay"
+	shine.Size = UDim2.fromScale(1, 1)
+	shine.BackgroundColor3 = Color3.new(1, 1, 1)
+	shine.BackgroundTransparency = 0
+	shine.BorderSizePixel = 0
+	shine.ZIndex = z
+	shine.Parent = parent
+	if cfg.Corner and cfg.Corner > 0 then
+		UIStyle.Corner(shine, cfg.Corner)
+	end
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = cfg.Rotation or 25
+	grad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.42, 1),
+		NumberSequenceKeypoint.new(0.5, peakTrans),
+		NumberSequenceKeypoint.new(0.58, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	grad.Offset = Vector2.new(-1, 0)
+	grad.Parent = shine
+
+	task.spawn(function()
+		while shine.Parent do
+			if shine.Visible then
+				grad.Offset = Vector2.new(-1, 0)
+				TweenService:Create(grad, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+					Offset = Vector2.new(1, 0),
+				}):Play()
+			end
+			task.wait(interval)
+		end
+	end)
+
+	return shine
+end
+
+function UIStyle.AddSunrays(
+	parent: GuiObject,
+	props: {
+		RayCount: number?,
+		Color: Color3?,
+		Transparency: number?,
+		SpeedDegPerSec: number?,
+		Scale: number?,
+		ZIndex: number?,
+	}?
+): ImageLabel
+	local cfg = props or {}
+	local col = cfg.Color or Color3.new(1, 1, 1)
+	local trans = cfg.Transparency or 0.45
+	local speed = cfg.SpeedDegPerSec or 22
+	local scale = cfg.Scale or 1.45
+	local z = cfg.ZIndex or (parent.ZIndex + 1)
+
+	local glow = Instance.new("ImageLabel")
+	glow.Name = "SunrayOverlay"
+	glow.Size = UDim2.fromScale(scale, scale)
+	glow.Position = UDim2.fromScale(0.5, 0.5)
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.BackgroundTransparency = 1
+	glow.BorderSizePixel = 0
+	glow.Image = UIStyle.Assets.SunrayGlow
+	glow.ImageColor3 = col
+	glow.ImageTransparency = trans
+	glow.ScaleType = Enum.ScaleType.Fit
+	glow.ZIndex = z
+	glow.Parent = parent
+
+	local rot = math.random(0, 359)
+	glow.Rotation = rot
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.RenderStepped:Connect(function(dt: number)
+		if not glow.Parent then
+			if conn then
+				conn:Disconnect()
+				conn = nil
+			end
+			return
+		end
+		if glow.Visible then
+			rot = (rot + dt * speed) % 360
+			glow.Rotation = rot
+		end
+	end)
+
+	return glow
 end
 
 return UIStyle
