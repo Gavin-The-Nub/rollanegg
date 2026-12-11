@@ -42,6 +42,10 @@ function PlayerDataService.IsDataStoreAvailable(): boolean
 	return dataStore ~= nil
 end
 
+local function isFiniteNumber(v: any): boolean
+	return typeof(v) == "number" and v == v and math.abs(v) ~= math.huge
+end
+
 local function deepCopy(t: any): any
 	if typeof(t) ~= "table" then
 		return t
@@ -136,9 +140,13 @@ local function reconcile(saved: any)
 		end
 	end
 	local s = saved.Settings
-	s.MusicVolume = math.clamp(math.floor((tonumber(s.MusicVolume) or 100) + 0.5), 0, 100)
-	s.SoundsVolume = math.clamp(math.floor((tonumber(s.SoundsVolume) or 100) + 0.5), 0, 100)
-	s.WalkSpeed = math.clamp(math.floor((tonumber(s.WalkSpeed) or (GameConfig.WalkSpeed or 24)) + 0.5), 16, 30)
+	local mv = tonumber(s.MusicVolume)
+	s.MusicVolume = if isFiniteNumber(mv) then math.clamp(math.floor((mv :: number) + 0.5), 0, 100) else 100
+	local sv = tonumber(s.SoundsVolume)
+	s.SoundsVolume = if isFiniteNumber(sv) then math.clamp(math.floor((sv :: number) + 0.5), 0, 100) else 100
+	local ws = tonumber(s.WalkSpeed)
+	local defaultWs = math.clamp(GameConfig.WalkSpeed or 24, 16, 30)
+	s.WalkSpeed = if isFiniteNumber(ws) then math.clamp(math.floor((ws :: number) + 0.5), 16, 30) else defaultWs
 	if s.Graphics ~= "High" and s.Graphics ~= "Low" then
 		s.Graphics = "High"
 	end

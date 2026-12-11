@@ -33,7 +33,6 @@ pcall(function()
 	rootGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 end)
 UIStyle.AttachResponsiveScale(rootGui, 1150, 680, 0.56, 1.1)
-UIStyle.AttachResponsiveScale(claimTopbarGui, 1150, 680, 0.72, 1.0)
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local DataSync = Remotes:WaitForChild("Data_Sync") :: RemoteEvent

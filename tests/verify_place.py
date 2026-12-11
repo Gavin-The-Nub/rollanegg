@@ -447,6 +447,7 @@ def main():
         "Plot_PlacePet", "Plot_PickUpPet", "Plot_SellPet", "Plot_SellAll",
         "Plot_EquipBest", "Plot_UpgradeFence", "Plot_UpgradeStand",
         "Rewards_GetState", "Rewards_ClaimGift", "Rewards_ClaimDaily",
+        "Settings_Update", "Settings_RedeemCode",
     ):
         el = find_child(rem, fn)
         assert el is not None and el.attrib.get("class") == "RemoteFunction", f"Missing RemoteFunction {fn}"

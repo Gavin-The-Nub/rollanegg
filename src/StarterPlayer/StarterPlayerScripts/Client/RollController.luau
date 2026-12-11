@@ -708,6 +708,7 @@ function RollController.Init(rootGui: ScreenGui)
 	hatchBody.FontFace = UIStyle.Font
 	hatchBody.TextColor3 = UIStyle.Colors.MoneyText
 	hatchBody.TextScaled = true
+	hatchBody.TextWrapped = true
 	hatchBody.ZIndex = 21
 	hatchBody.Parent = hatchCard
 	local bodyStroke = Instance.new("UIStroke")
@@ -1318,7 +1319,7 @@ function RollController.Init(rootGui: ScreenGui)
 			local hatchLight: PointLight? = nil
 			local hatchSparkles: ParticleEmitter? = nil
 			local hatchHighlight: Highlight? = nil
-			if eggVisual and eggAnchor then
+			if not isShortCutscene and eggVisual and eggAnchor then
 				local pl = Instance.new("PointLight")
 				pl.Brightness = 0
 				pl.Range = eggHeight * 2

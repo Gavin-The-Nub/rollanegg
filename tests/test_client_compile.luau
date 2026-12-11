@@ -22,7 +22,7 @@ local CLIENT_FILES = {
 	"ClientMain.client.luau",
 }
 
--- 1. Verify all 7 client scripts exist, compile cleanly with @lune/luau, and use zero external rbxassetid://
+-- 1. Verify all 12 client scripts exist, compile cleanly with @lune/luau, and use zero external rbxassetid://
 for _, fileName in ipairs(CLIENT_FILES) do
 	local path = CLIENT_DIR .. "/" .. fileName
 	Runner.assertTrue(fs.isFile(path), "Missing client file: " .. path)
@@ -200,7 +200,6 @@ Runner.assertTrue(string.find(plotSrc, "TrainPrompt", 1, true) == nil, "PlotCont
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
 Runner.assertTrue(string.find(hudSrc, "TrailSwatch", 1, true) == nil, "HUDController must not render trail slot in hotbar")
-Runner.assertTrue(string.find(hudSrc, "GetServerNow", 1, true) ~= nil, "HUDController must use ClientState.GetServerNow()")
 
 local sellSrc = fs.readFile(CLIENT_DIR .. "/SellController.luau")
 Runner.assertTrue(string.find(sellSrc, "Boosts", 1, true) ~= nil, "SellController must reference Boosts")
@@ -378,5 +377,19 @@ Runner.assertEq(createdSounds[1].Played, true, "PlaySound calls Play()")
 mockClientState.Data.Settings.SoundsEnabled = false
 ClientAudio.PlaySound("LevelUp")
 Runner.assertEq(#createdSounds, 1, "PlaySound skips when SoundsEnabled is false")
+
+mockClientState.Data.Settings.SoundsEnabled = true
+mockClientState.Data.Settings.SoundsVolume = 50
+ClientAudio.PlaySound("CameraWhoosh")
+Runner.assertEq(#createdSounds, 2, "PlaySound creates Sound for table Pitch range entry")
+Runner.assertNear(createdSounds[2].Volume, 0.3, 1e-4, "PlaySound scales CameraWhoosh volume by SoundsMultiplier")
+Runner.assertTrue(
+	createdSounds[2].PlaybackSpeed >= 0.95 and createdSounds[2].PlaybackSpeed <= 1.05,
+	"PlaySound picks Pitch inside CameraWhoosh range [0.95, 1.05]"
+)
+Runner.assertEq(createdSounds[2].Played, true, "PlaySound plays CameraWhoosh")
+
+ClientAudio.PlaySound("UnknownSoundName")
+Runner.assertEq(#createdSounds, 2, "PlaySound ignores unknown sound name")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")

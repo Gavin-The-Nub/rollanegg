@@ -1,5 +1,4 @@
 --!strict
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -13,7 +12,6 @@ local IconImages = require(Config:WaitForChild("IconImages"))
 local LevelConfig = require(Config:WaitForChild("LevelConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
-local Boosts = require(Shared:WaitForChild("Boosts"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
@@ -466,6 +464,52 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		updatePresetHighlight(lvl, chosenPower, eff)
 	end
 
+	local powerInvokeInFlight = false
+	local pendingThrowPower: number? = nil
+	local lastSentThrowPower: number? = nil
+	local lastThrowInvokeTime = 0
+	local function sendThrowPower(chosenPower: number)
+		if not powerInvokeInFlight and chosenPower == lastSentThrowPower then
+			return
+		end
+		pendingThrowPower = chosenPower
+		if powerInvokeInFlight then
+			return
+		end
+		powerInvokeInFlight = true
+		task.spawn(function()
+			while pendingThrowPower ~= nil do
+				local targetPower = pendingThrowPower :: number
+				pendingThrowPower = nil
+				if targetPower == lastSentThrowPower then
+					continue
+				end
+				local elapsed = os.clock() - lastThrowInvokeTime
+				if elapsed < 0.18 then
+					task.wait(0.18 - elapsed)
+					if pendingThrowPower ~= nil then
+						targetPower = pendingThrowPower :: number
+						pendingThrowPower = nil
+					end
+				end
+				local ok, res = pcall(function()
+					return SetThrowPowerRF:InvokeServer(targetPower)
+				end)
+				lastThrowInvokeTime = os.clock()
+				if ok and typeof(res) == "table" and res.ok then
+					lastSentThrowPower = targetPower
+				else
+					lastSentThrowPower = nil
+					local errMsg = if typeof(res) == "table" and typeof(res.error) == "string"
+						then res.error
+						else "Failed to update roll power"
+					ClientState.Notify(errMsg, Color3.fromRGB(255, 95, 95))
+				end
+			end
+			powerInvokeInFlight = false
+		end)
+	end
+
 	local sliderDragging = false
 	local function applySliderX(screenX: number, commitToServer: boolean)
 		local lvl = ClientState.Data.Level or 1
@@ -475,9 +519,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		local chosenPower = if rel >= 0.96 then 0 else math.floor(minP + rel * (maxP - minP) + 0.5)
 		applyThrowPowerVisuals(lvl, chosenPower)
 		if commitToServer then
-			task.spawn(function()
-				SetThrowPowerRF:InvokeServer(chosenPower)
-			end)
+			sendThrowPower(chosenPower)
 		end
 	end
 
@@ -527,9 +569,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 			local minP = math.min(LevelConfig.MinThrowPower, maxP)
 			local chosenPower = if spec.frac >= 1 then 0 else math.floor(minP + spec.frac * (maxP - minP) + 0.5)
 			applyThrowPowerVisuals(lvl, chosenPower)
-			task.spawn(function()
-				SetThrowPowerRF:InvokeServer(chosenPower)
-			end)
+			sendThrowPower(chosenPower)
 		end)
 	end
 
@@ -695,9 +735,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		moneyLbl.Text = "$" .. NumberFormat.Format(money)
 
 		local lvl = data.Level or 1
-		local maxPower = LevelConfig.ThrowPowerForLevel(lvl)
 		local effPower = LevelConfig.EffectiveThrowPower(lvl, data.ThrowPower)
-		local minPower = math.min(LevelConfig.MinThrowPower, maxPower)
 		powerLbl.Text = NumberFormat.Format(effPower)
 		placeCog()
 
@@ -713,7 +751,6 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		local xp = data.Xp or 0
 		xpFill.Size = UDim2.fromScale(math.clamp(xp / math.max(1, needed), 0, 1), 1)
 		xpText.Text = ("%s / %s XP"):format(NumberFormat.Format(xp), NumberFormat.Format(needed))
-		local _ = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, ClientState.GetServerNow())
 
 		-- Shop badge when player can afford an unowned Trail
 		local ownedTrails = data.OwnedTrails or {}

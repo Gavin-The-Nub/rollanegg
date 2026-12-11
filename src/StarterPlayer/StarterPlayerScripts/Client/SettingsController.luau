@@ -42,17 +42,21 @@ local DEFAULT_SETTINGS = {
 	AutoSell = {},
 }
 
+local function copyDefaultSettings(): { [string]: any }
+	local copy: { [string]: any } = {}
+	for k, v in pairs(DEFAULT_SETTINGS) do
+		copy[k] = if typeof(v) == "table" then {} else v
+	end
+	return copy
+end
+
 local function ensureSettings(): { [string]: any }
 	local data = ClientState.Data
 	if typeof(data) ~= "table" then
-		return DEFAULT_SETTINGS
+		return copyDefaultSettings()
 	end
 	if typeof(data.Settings) ~= "table" then
-		local copy: { [string]: any } = {}
-		for k, v in pairs(DEFAULT_SETTINGS) do
-			copy[k] = if typeof(v) == "table" then {} else v
-		end
-		data.Settings = copy
+		data.Settings = copyDefaultSettings()
 	end
 	return data.Settings
 end
@@ -242,27 +246,29 @@ local function applyGraphics(mode: string)
 	end
 end
 
-local function setPetVisualHidden(petVisual: Instance, hidden: boolean)
-	for _, desc in ipairs(petVisual:GetDescendants()) do
-		if desc:IsA("BasePart") then
-			desc.LocalTransparencyModifier = if hidden then 1 else 0
-		elseif desc:IsA("Highlight") then
-			desc.Enabled = not hidden
-		elseif desc:IsA("BillboardGui") then
-			desc.Enabled = not hidden
-		elseif desc:IsA("Texture") or desc:IsA("Decal") then
-			if hidden then
-				if desc:GetAttribute("OrigTransparency") == nil then
-					desc:SetAttribute("OrigTransparency", desc.Transparency)
-				end
-				desc.Transparency = 1
-			else
-				local orig = desc:GetAttribute("OrigTransparency")
-				if typeof(orig) == "number" then
-					desc.Transparency = orig
-				end
+local function applyPetLeafHidden(desc: Instance, hidden: boolean)
+	if desc:IsA("BasePart") then
+		desc.LocalTransparencyModifier = if hidden then 1 else 0
+	elseif desc:IsA("Highlight") or desc:IsA("BillboardGui") then
+		desc.Enabled = not hidden
+	elseif desc:IsA("Texture") or desc:IsA("Decal") then
+		if hidden then
+			if desc:GetAttribute("OrigTransparency") == nil then
+				desc:SetAttribute("OrigTransparency", desc.Transparency)
+			end
+			desc.Transparency = 1
+		else
+			local orig = desc:GetAttribute("OrigTransparency")
+			if typeof(orig) == "number" then
+				desc.Transparency = orig
 			end
 		end
+	end
+end
+
+local function setPetVisualHidden(petVisual: Instance, hidden: boolean)
+	for _, desc in ipairs(petVisual:GetDescendants()) do
+		applyPetLeafHidden(desc, hidden)
 	end
 end
 
@@ -1215,15 +1221,53 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 		local plots = Workspace:FindFirstChild("Plots")
 		if plots and desc:IsDescendantOf(plots) then
 			local cur: Instance? = desc
-			local isPetContainer = false
-			while cur and cur.Parent ~= plots do
-				if cur.Name == "PetVisual" or cur.Name == "Pads" or string.sub(cur.Name, 1, 6) == "Stand_" then
-					isPetContainer = true
+			local petVisual: Instance? = nil
+			local padContainer: Instance? = nil
+			local plotModel: Instance? = nil
+			while cur and cur ~= plots do
+				if petVisual == nil and cur.Name == "PetVisual" then
+					petVisual = cur
+				end
+				if
+					padContainer == nil
+					and (
+						string.sub(cur.Name, 1, 6) == "Stand_"
+						or string.sub(cur.Name, 1, 4) == "Pad_"
+						or (cur.Parent ~= nil and cur.Parent.Name == "Pads")
+					)
+				then
+					padContainer = cur
+				end
+				if cur.Parent == plots then
+					plotModel = cur
+					break
 				end
 				cur = cur.Parent
 			end
-			if isPetContainer and cur and cur.Parent == plots then
-				applyPlotAnimalVisibility(cur, readSetting("YourAnimals"), readSetting("OtherAnimals"))
+			if plotModel then
+				local hidden = if isOwnPlot(plotModel, Players.LocalPlayer)
+					then (readSetting("YourAnimals") == "Hide")
+					else (readSetting("OtherAnimals") == "Hide")
+				if petVisual and padContainer then
+					if desc == petVisual then
+						setPetVisualHidden(desc, hidden)
+					else
+						applyPetLeafHidden(desc, hidden)
+						if desc:IsA("Model") or desc:IsA("Folder") or desc:IsA("BasePart") then
+							setPetVisualHidden(desc, hidden)
+						end
+					end
+				elseif padContainer then
+					if desc == padContainer then
+						applyPadHidden(desc, hidden)
+					elseif desc.Parent == padContainer and (desc:IsA("Highlight") or desc:IsA("BillboardGui")) then
+						desc.Enabled = not hidden
+					end
+				elseif desc.Name == "Pads" and desc.Parent == plotModel then
+					for _, pad in ipairs(desc:GetChildren()) do
+						applyPadHidden(pad, hidden)
+					end
+				end
 			end
 		end
 	end)

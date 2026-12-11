@@ -31,30 +31,42 @@ end
 
 function Boosts.ApplyTimedBoost(
 	data: any,
-	boostSpec: { Kind: string, Mult: number, DurationSeconds: number }?,
+	boostSpec: { Kind: "Luck" | "Money" | "Xp", Mult: number, DurationSeconds: number }?,
 	nowEpoch: number?
 )
 	if typeof(data) ~= "table" or typeof(boostSpec) ~= "table" then
+		return
+	end
+	local kind = boostSpec.Kind
+	if kind ~= "Luck" and kind ~= "Money" and kind ~= "Xp" then
+		return
+	end
+	local mult = boostSpec.Mult
+	local dur = boostSpec.DurationSeconds
+	if typeof(mult) ~= "number" or mult ~= mult or math.abs(mult) == math.huge or mult <= 0 then
+		return
+	end
+	if typeof(dur) ~= "number" or dur ~= dur or math.abs(dur) == math.huge or dur <= 0 then
 		return
 	end
 	if typeof(data.ActiveBoosts) ~= "table" then
 		data.ActiveBoosts = { LuckMult = 1, LuckExpiresAt = 0, MoneyMult = 1, MoneyExpiresAt = 0, XpMult = 1, XpExpiresAt = 0 }
 	end
 	local now = nowEpoch or os.time()
-	local multKey = boostSpec.Kind .. "Mult"
-	local expKey = boostSpec.Kind .. "ExpiresAt"
+	local multKey = kind .. "Mult"
+	local expKey = kind .. "ExpiresAt"
 	local curMult = data.ActiveBoosts[multKey] or 1
 	local curExp = data.ActiveBoosts[expKey] or 0
-	if curExp > now and curMult == boostSpec.Mult then
-		data.ActiveBoosts[expKey] = curExp + boostSpec.DurationSeconds
-	elseif curExp > now and curMult > boostSpec.Mult then
+	if curExp > now and curMult == mult then
+		data.ActiveBoosts[expKey] = curExp + dur
+	elseif curExp > now and curMult > mult then
 		-- Preserve stronger active multiplier and extend its remaining time proportionally
 		local rem = curExp - now
-		local bonus = math.floor(boostSpec.DurationSeconds * (boostSpec.Mult / curMult))
+		local bonus = math.floor(dur * (mult / curMult))
 		data.ActiveBoosts[expKey] = now + rem + math.max(1, bonus)
 	else
-		data.ActiveBoosts[multKey] = boostSpec.Mult
-		data.ActiveBoosts[expKey] = now + boostSpec.DurationSeconds
+		data.ActiveBoosts[multKey] = mult
+		data.ActiveBoosts[expKey] = now + dur
 	end
 end
 
