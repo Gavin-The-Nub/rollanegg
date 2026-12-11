@@ -19,6 +19,8 @@ local configNames = {
 	"StandsConfig",
 	"FenceConfig",
 	"RewardsConfig",
+	"MonetizationConfig",
+	"CodesConfig",
 }
 local configFolder: { [string]: any } = {}
 for _, n in ipairs(configNames) do
@@ -670,7 +672,7 @@ srvGame = {
 }
 
 local srvFolder: { [string]: any } = {}
-for _, name in ipairs({ "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService" }) do
+for _, name in ipairs({ "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService", "MonetizationService", "SettingsService" }) do
 	srvFolder[name] = { Name = name, _path = "src/ServerScriptService/" .. name .. ".luau" }
 end
 function srvFolder:WaitForChild(name: string)
