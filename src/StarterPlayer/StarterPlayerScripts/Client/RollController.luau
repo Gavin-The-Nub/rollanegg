@@ -1064,6 +1064,10 @@ function RollController.Init(rootGui: ScreenGui)
 				RunService.RenderStepped:Wait()
 			end
 
+			if cam then
+				cam.FieldOfView = prevFov
+			end
+
 			ensureCharRestored()
 
 			if zoneBanner.Parent then
@@ -1281,14 +1285,20 @@ function RollController.Init(rootGui: ScreenGui)
 				cam.FieldOfView = baseFov + fovOff
 			end
 
-			-- Show letterbox bars
-			TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(-0.1, 0, 0, 0),
-			}):Play()
-			TweenService:Create(bottomBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(-0.1, 0, 1, 0),
-			}):Play()
-			punchGui(eggBanner, 0.4, 0.4)
+			local isShortCutscene = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Cutscenes == "Short"
+			if isShortCutscene then
+				eggBanner.Visible = false
+				hatchingLbl.Visible = false
+			else
+				-- Show letterbox bars
+				TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					Position = UDim2.new(-0.1, 0, 0, 0),
+				}):Play()
+				TweenService:Create(bottomBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					Position = UDim2.new(-0.1, 0, 1, 0),
+				}):Play()
+				punchGui(eggBanner, 0.4, 0.4)
+			end
 
 			-- Phase 2: Egg Hatching Wobble & Crack Sequence (copied from EggController)
 			local spot = Vector3.new(finalPos.X, finalPos.Y - 2.2, finalPos.Z)
@@ -1350,14 +1360,13 @@ function RollController.Init(rootGui: ScreenGui)
 			local camDiff = startCamCf.Position - eggCenter
 			local baseCamAngle = math.atan2(camDiff.X, camDiff.Z)
 
-			local isShortCutscene = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Cutscenes == "Short"
-			skipRequested = isShortCutscene
+			skipRequested = false
 			local hatchDuration = EggHatchMath.DEFAULT_DURATION
 			local hatchStart = os.clock()
 			local lastBurst = 0
 			local wobbleAxis = Vector3.new(1, 0, 0)
 
-			if not skipRequested then
+			if not isShortCutscene and not skipRequested then
 				while not skipRequested do
 					local elapsed = os.clock() - hatchStart
 					local step = EggHatchMath.StepHatch(elapsed, hatchDuration, eggHeight, lastBurst, false)
@@ -1425,12 +1434,14 @@ function RollController.Init(rootGui: ScreenGui)
 			addShake(1.4, 0.7, 16)
 			punchFOV(14, 0.05, 0.6)
 
-			TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-				Position = UDim2.new(-0.1, 0, -0.11, 0),
-			}):Play()
-			TweenService:Create(bottomBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-				Position = UDim2.new(-0.1, 0, 1.11, 0),
-			}):Play()
+			if not isShortCutscene then
+				TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+					Position = UDim2.new(-0.1, 0, -0.11, 0),
+				}):Play()
+				TweenService:Create(bottomBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+					Position = UDim2.new(-0.1, 0, 1.11, 0),
+				}):Play()
+			end
 			eggBanner.Visible = false
 			hatchingLbl.Visible = false
 
@@ -1467,7 +1478,7 @@ function RollController.Init(rootGui: ScreenGui)
 
 			-- Allow click/tap to continue after skip delay
 			local revealTapped = false
-			local revealStart = if isShortCutscene then (os.clock() - 1.1) else os.clock()
+			local revealStart = os.clock()
 			local lockedIn = false
 			inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 				if gameProcessed then
@@ -1480,7 +1491,7 @@ function RollController.Init(rootGui: ScreenGui)
 				end
 			end)
 
-			local totalRevealDuration = if isShortCutscene then (1.1 + 2.2) else (1.1 + EggHatchMath.DEFAULT_SHOW_TIME)
+			local totalRevealDuration = if isShortCutscene then 2.2 else (1.1 + EggHatchMath.DEFAULT_SHOW_TIME)
 			while not revealTapped do
 				local t = os.clock() - revealStart
 
@@ -1492,12 +1503,14 @@ function RollController.Init(rootGui: ScreenGui)
 
 				-- Letter-by-letter mystery reveal over 1.1s, then lock in
 				if not lockedIn then
-					local fillProg = math.clamp(t / 1.1, 0, 1)
-					local nextText = fillIn(fillProg)
-					if nextText then
-						hatchTitle.Text = nextText
+					if not isShortCutscene then
+						local fillProg = math.clamp(t / 1.1, 0, 1)
+						local nextText = fillIn(fillProg)
+						if nextText then
+							hatchTitle.Text = nextText
+						end
 					end
-					if t >= 1.1 then
+					if isShortCutscene or t >= 1.1 then
 						lockedIn = true
 						hatchTitle.Text = string.upper(res.pet.name)
 						hatchTitle.TextColor3 = Color3.new(1, 1, 1)
