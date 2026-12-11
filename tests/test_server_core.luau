@@ -8,7 +8,7 @@ local function loadWithEnv(path: string, env: { [string]: any })
 	return Runner.loadLuau(path, env)
 end
 
-local configNames = { "GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig" }
+local configNames = { "GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "MonetizationConfig" }
 local configFolder: { [string]: any } = {}
 for _, n in ipairs(configNames) do
 	configFolder[n] = { Name = n, _path = "src/ReplicatedStorage/Config/" .. n .. ".luau" }
@@ -553,5 +553,164 @@ TrainingService.ClearPlayer(trainPlr)
 PlayerDataService.UnloadPlayer(trainPlr)
 Runner.assertEq(ShopService.UpgradeStand(trainPlr).ok, false, "UpgradeStand rejects unloaded player")
 Runner.assertEq(TrainingService.SetTrainingState(trainPlr, true).ok, false, "SetTrainingState rejects unloaded player")
+
+-- Offline LoadPlayer marks DataLoadFailed=true so the player is warned in Studio without API access
+Runner.assertEq(attrState.DataLoadFailed, true, "Offline LoadPlayer sets DataLoadFailed=true when DataStore is unavailable")
+
+-- SavePlayer retries transient write errors and fences out when another server holds _SessionLock
+local retryAttempts = 0
+local fencedStorage: { [string]: any } = {
+	User_505 = { Money = 100 },
+	User_506 = {
+		Money = 888,
+		_SessionLock = { SessionId = "other-server-guid", LeaseUntil = os.time() + 120 },
+	},
+}
+local retryMockDs = {
+	GetAsync = function(_self, k: string)
+		return cloneValue(fencedStorage[k])
+	end,
+	UpdateAsync = function(_self, k: string, cb: (any) -> (any, { number }?))
+		retryAttempts += 1
+		if k == "User_505" and retryAttempts < 2 then
+			error("Transient write throttle")
+		end
+		local nextVal = cb(fencedStorage[k])
+		if nextVal ~= nil then
+			fencedStorage[k] = nextVal
+		end
+		return fencedStorage[k]
+	end,
+}
+local RetryPlayerDataService = loadService("src/ServerScriptService/PlayerDataService.luau", {
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "DataStoreService" then
+				return {
+					GetDataStore = function() return retryMockDs end,
+				}
+			end
+			return {}
+		end,
+		BindToClose = function() end,
+	},
+})
+local p505 = { UserId = 505, Name = "RetryUser" }
+local d505 = RetryPlayerDataService.LoadPlayer(p505)
+d505.Money = 450
+Runner.assertEq(RetryPlayerDataService.SavePlayer(p505), true, "SavePlayer retries transient UpdateAsync error and succeeds")
+Runner.assertEq(retryAttempts, 2, "SavePlayer retried once after transient error")
+Runner.assertEq(fencedStorage.User_505.Money, 450, "Persisted Money after retry")
+
+local p506 = { UserId = 506, Name = "FencedUser" }
+local d506 = RetryPlayerDataService.LoadPlayer(p506)
+d506.Money = 1
+Runner.assertEq(RetryPlayerDataService.SavePlayer(p506), false, "SavePlayer refuses to overwrite when another server holds active _SessionLock")
+Runner.assertEq(fencedStorage.User_506.Money, 888, "Newer server Money preserved when fenced out")
+
+-- MonetizationService: idempotent ProcessReceipt, rollback on failed save, and DataLoadFailed safety
+local receiptStorage: { [string]: any } = {
+	User_701 = { Money = 100 },
+}
+local failNextSave = false
+local receiptMockDs = {
+	GetAsync = function(_self, k: string)
+		return cloneValue(receiptStorage[k])
+	end,
+	UpdateAsync = function(_self, k: string, cb: (any) -> (any, { number }?))
+		if failNextSave then
+			error("Simulated DataStore write failure")
+		end
+		local nextVal = cb(receiptStorage[k])
+		if nextVal ~= nil then
+			receiptStorage[k] = nextVal
+		end
+		return receiptStorage[k]
+	end,
+}
+local p701Attrs: { [string]: any } = {}
+local p701: any = {
+	UserId = 701,
+	Name = "Buyer",
+	SetAttribute = function(_, k: string, v: any) p701Attrs[k] = v end,
+	GetAttribute = function(_, k: string) return p701Attrs[k] end,
+}
+local ReceiptPDS = loadService("src/ServerScriptService/PlayerDataService.luau", {
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "DataStoreService" then
+				return { GetDataStore = function() return receiptMockDs end }
+			end
+			return {}
+		end,
+		BindToClose = function() end,
+	},
+})
+local ReceiptMonetization = loadService("src/ServerScriptService/MonetizationService.luau", {
+	Enum = {
+		ProductPurchaseDecision = {
+			PurchaseGranted = "PurchaseGranted",
+			NotProcessedYet = "NotProcessedYet",
+		},
+	},
+	game = {
+		GetService = function(_, svc)
+			if svc == "ReplicatedStorage" then return repStorage end
+			if svc == "Players" then
+				return {
+					GetPlayerByUserId = function(_, uid: number)
+						return if uid == 701 then p701 else nil
+					end,
+				}
+			end
+			if svc == "MarketplaceService" then
+				return {}
+			end
+			return {}
+		end,
+	},
+})
+ReceiptMonetization.Init(ReceiptPDS)
+ReceiptMonetization.SetProductLookup(function(pid: number)
+	if pid == 9001 then
+		return { Key = "LuckyThrow10", Id = 9001, Kind = "LuckyThrow", Tier = "x10", Count = 3 }
+	end
+	return nil
+end)
+
+local d701 = ReceiptPDS.LoadPlayer(p701)
+-- Unknown product -> NotProcessedYet
+Runner.assertEq(
+	ReceiptMonetization.ProcessReceipt({ PlayerId = 701, ProductId = 9999, PurchaseId = "rcpt-bad" }),
+	"NotProcessedYet",
+	"Unknown product returns NotProcessedYet"
+)
+-- Save failure -> rolls back grant and returns NotProcessedYet
+failNextSave = true
+Runner.assertEq(
+	ReceiptMonetization.ProcessReceipt({ PlayerId = 701, ProductId = 9001, PurchaseId = "rcpt-1" }),
+	"NotProcessedYet",
+	"Failed SavePlayer returns NotProcessedYet"
+)
+Runner.assertEq(d701.LuckyThrows.x10, 0, "Failed save rolls back LuckyThrows grant")
+Runner.assertEq(ReceiptPDS.HasProcessedReceipt(p701, "rcpt-1"), false, "Failed save rolls back ProcessedReceipts")
+
+-- Successful save -> grants once, saves, and replay is idempotent
+failNextSave = false
+Runner.assertEq(
+	ReceiptMonetization.ProcessReceipt({ PlayerId = 701, ProductId = 9001, PurchaseId = "rcpt-1" }),
+	"PurchaseGranted",
+	"Valid receipt saves and returns PurchaseGranted"
+)
+Runner.assertEq(d701.LuckyThrows.x10, 3, "Grants 3 x10 Lucky Throws")
+Runner.assertEq(receiptStorage.User_701.LuckyThrows.x10, 3, "Persists LuckyThrows in DataStore")
+Runner.assertEq(
+	ReceiptMonetization.ProcessReceipt({ PlayerId = 701, ProductId = 9001, PurchaseId = "rcpt-1" }),
+	"PurchaseGranted",
+	"Replayed PurchaseId returns PurchaseGranted without double grant"
+)
+Runner.assertEq(d701.LuckyThrows.x10, 3, "Replayed receipt does not double grant")
 
 print("ALL SERVER CORE TESTS PASSED")

@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local IconImages = require(Config:WaitForChild("IconImages"))
@@ -531,6 +532,57 @@ function UIStyle.BindStallZone(
 			end
 		end)
 	end
+end
+
+function UIStyle.AttachResponsiveScale(
+	gui: ScreenGui,
+	designWidth: number?,
+	designHeight: number?,
+	minScale: number?,
+	maxScale: number?
+): UIScale
+	local existing = gui:FindFirstChild("ResponsiveUIScale")
+	if existing and existing:IsA("UIScale") then
+		return existing
+	end
+	local uiScale = Instance.new("UIScale")
+	uiScale.Name = "ResponsiveUIScale"
+	uiScale.Parent = gui
+
+	local dw = designWidth or 1150
+	local dh = designHeight or 680
+	local lo = minScale or 0.56
+	local hi = maxScale or 1.1
+	local vpConn: RBXScriptConnection? = nil
+
+	local function updateScale()
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		if vp.X <= 0 or vp.Y <= 0 then
+			return
+		end
+		local raw = math.min(vp.X / dw, vp.Y / dh)
+		uiScale.Scale = math.clamp(raw, lo, hi)
+	end
+
+	local function bindCamera()
+		if vpConn then
+			vpConn:Disconnect()
+			vpConn = nil
+		end
+		local cam = Workspace.CurrentCamera
+		if cam then
+			vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+			updateScale()
+		end
+	end
+
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	bindCamera()
+	return uiScale
 end
 
 return UIStyle

@@ -112,6 +112,13 @@ function TrainingService.SetTimeProvider(fn: (() -> number)?)
 	customTimeProvider = fn
 end
 
+function TrainingService.IsTraining(player: Player): boolean
+	if not player then
+		return false
+	end
+	return trainingActive[player.UserId] == true
+end
+
 function TrainingService.ClearPlayer(player: Player)
 	if player then
 		local uid = player.UserId
