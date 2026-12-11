@@ -6,8 +6,23 @@ local GameConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild
 local PlayerDataService = {}
 local profiles: { [number]: any } = {}
 local loadSucceeded: { [number]: boolean } = {}
+local sessionLost: { [number]: boolean } = {}
+local activeSaveUsers: { [number]: boolean } = {}
+local inFlightSaves = 0
 local dataStore: DataStore? = nil
 local dataStoreInitErr: string? = nil
+local warnedUnavailable = false
+
+local LEASE_SECONDS = 90
+local SESSION_ID = (function()
+	local okGuid, guid = pcall(function()
+		return game:GetService("HttpService"):GenerateGUID(false)
+	end)
+	if okGuid and typeof(guid) == "string" and guid ~= "" then
+		return guid
+	end
+	return tostring(os.time()) .. "_" .. tostring(math.random(100000, 999999))
+end)()
 
 -- Wrap GetService("DataStoreService") inside pcall so offline Lune tests without DataStore API fall back cleanly.
 local okStore, storeOrErr = pcall(function()
@@ -76,6 +91,20 @@ local function makeDefaultProfile()
 			x10 = 0,
 			x50 = 0,
 		},
+		ProcessedReceipts = {}, -- { [purchaseId] = epochSeconds }
+		Settings = {
+			MusicEnabled = true,
+			MusicVolume = 100,
+			SoundsEnabled = true,
+			SoundsVolume = 100,
+			WalkSpeed = GameConfig.WalkSpeed or 24,
+			Graphics = "High",
+			OtherAnimals = "Show",
+			YourAnimals = "Show",
+			Cutscenes = "Full",
+			AutoSell = {},
+		},
+		RedeemedCodes = {},
 	}
 end
 
@@ -105,6 +134,25 @@ local function reconcile(saved: any)
 		if typeof(pet) == "table" and typeof(pet.petId) == "string" then
 			saved.DiscoveredPets[pet.petId] = true
 		end
+	end
+	local s = saved.Settings
+	s.MusicVolume = math.clamp(math.floor((tonumber(s.MusicVolume) or 100) + 0.5), 0, 100)
+	s.SoundsVolume = math.clamp(math.floor((tonumber(s.SoundsVolume) or 100) + 0.5), 0, 100)
+	s.WalkSpeed = math.clamp(math.floor((tonumber(s.WalkSpeed) or (GameConfig.WalkSpeed or 24)) + 0.5), 16, 30)
+	if s.Graphics ~= "High" and s.Graphics ~= "Low" then
+		s.Graphics = "High"
+	end
+	if s.OtherAnimals ~= "Show" and s.OtherAnimals ~= "Hide" then
+		s.OtherAnimals = "Show"
+	end
+	if s.YourAnimals ~= "Show" and s.YourAnimals ~= "Hide" then
+		s.YourAnimals = "Show"
+	end
+	if s.Cutscenes ~= "Full" and s.Cutscenes ~= "Short" then
+		s.Cutscenes = "Full"
+	end
+	if typeof(s.AutoSell) ~= "table" then
+		s.AutoSell = {}
 	end
 	return saved
 end
@@ -153,9 +201,22 @@ function PlayerDataService.LoadPlayer(player: Player)
 				tostring(loadErr)
 			))
 		end
+	else
+		ok = false
+		loadErr = dataStoreInitErr or "DataStore unavailable"
+		if not warnedUnavailable and typeof(warn) == "function" then
+			warnedUnavailable = true
+			warn(("[PlayerDataService] DataStore unavailable (%s). Progress will NOT save! To enable saving in Studio, publish the place to Roblox and enable 'Enable Studio Access to API Services' in Game Settings > Security."):format(
+				tostring(loadErr)
+			))
+		end
 	end
 
 	loadSucceeded[player.UserId] = ok
+	sessionLost[player.UserId] = false
+	if typeof(loaded) == "table" then
+		loaded._SessionLock = nil
+	end
 	local profile = reconcile(loaded)
 	profiles[player.UserId] = profile
 	if typeof((player :: any).SetAttribute) == "function" then
@@ -172,40 +233,110 @@ function PlayerDataService.GetData(player: Player)
 	return profiles[player.UserId]
 end
 
-function PlayerDataService.SavePlayer(player: Player): boolean
+function PlayerDataService.SavePlayer(player: Player, releaseLock: boolean?): boolean
 	if not player then
 		return false
 	end
-	local profile = profiles[player.UserId]
+	local userId = player.UserId
+	local profile = profiles[userId]
 	if not profile or not dataStore then
 		return false
 	end
-	if loadSucceeded[player.UserId] == false then
+	if loadSucceeded[userId] == false then
 		if typeof(warn) == "function" then
-			warn(("[PlayerDataService] Refusing to save DataStore record for UserId %d because initial load failed"):format(player.UserId))
+			warn(("[PlayerDataService] Refusing to save DataStore record for UserId %d because initial load failed"):format(userId))
 		end
 		return false
 	end
-	profile.LastLogoutTime = os.time()
-	local key = "User_" .. tostring(player.UserId)
-	local snapshot = deepCopy(profile)
-	local userIds = if player.UserId and player.UserId > 0 then { player.UserId } else nil
-	local ok, err = pcall(function()
-		local ds = dataStore :: any
-		if typeof(ds.UpdateAsync) == "function" then
-			ds:UpdateAsync(key, function(_prev: any)
-				return snapshot, userIds
-			end)
-		elseif userIds then
-			ds:SetAsync(key, snapshot, userIds)
-		else
-			ds:SetAsync(key, snapshot)
+	if sessionLost[userId] == true then
+		if typeof(warn) == "function" then
+			warn(("[PlayerDataService] Refusing to save DataStore record for UserId %d because another server holds the session lock"):format(userId))
 		end
-	end)
+		return false
+	end
+
+	if activeSaveUsers[userId] then
+		-- Wait briefly if another coroutine is already saving this user (e.g. autosave vs leave)
+		local deadline = os.clock() + 5
+		while activeSaveUsers[userId] and os.clock() < deadline do
+			task.wait(0.05)
+		end
+	end
+
+	activeSaveUsers[userId] = true
+	inFlightSaves += 1
+
+	profile.LastLogoutTime = os.time()
+	local key = "User_" .. tostring(userId)
+	local snapshot = deepCopy(profile)
+	snapshot._SessionLock = if releaseLock
+		then nil
+		else {
+			SessionId = SESSION_ID,
+			LeaseUntil = os.time() + LEASE_SECONDS,
+		}
+	local userIds = if userId and userId > 0 then { userId } else nil
+
+	local ok = false
+	local lastErr: string? = nil
+	local fencedOut = false
+	for attempt = 1, 3 do
+		local callOk, err = pcall(function()
+			local ds = dataStore :: any
+			if typeof(ds.UpdateAsync) == "function" then
+				ds:UpdateAsync(key, function(prev: any)
+					if typeof(prev) == "table" and typeof(prev._SessionLock) == "table" then
+						local lock = prev._SessionLock
+						if lock.SessionId ~= nil and lock.SessionId ~= SESSION_ID and (lock.LeaseUntil or 0) > os.time() then
+							fencedOut = true
+							return nil
+						end
+					end
+					return snapshot, userIds
+				end)
+			elseif userIds then
+				ds:SetAsync(key, snapshot, userIds)
+			else
+				ds:SetAsync(key, snapshot)
+			end
+		end)
+		if fencedOut then
+			sessionLost[userId] = true
+			ok = false
+			lastErr = "Session lock held by another server"
+			break
+		end
+		if callOk then
+			ok = true
+			break
+		end
+		lastErr = tostring(err)
+		if attempt < 3 then
+			task.wait(0.25 * attempt)
+		end
+	end
+
+	inFlightSaves -= 1
+	activeSaveUsers[userId] = nil
+
 	if not ok and typeof(warn) == "function" then
-		warn(("[PlayerDataService] Failed to save DataStore for UserId %d: %s"):format(player.UserId, tostring(err)))
+		warn(("[PlayerDataService] Failed to save DataStore for UserId %d: %s"):format(userId, tostring(lastErr)))
 	end
 	return ok
+end
+
+function PlayerDataService.SaveAllAndWait(timeoutSec: number?)
+	local timeout = timeoutSec or 25
+	local start = os.clock()
+	local Players = game:GetService("Players")
+	for _, p in ipairs(Players:GetPlayers()) do
+		if profiles[p.UserId] and not activeSaveUsers[p.UserId] then
+			task.spawn(PlayerDataService.SavePlayer, p, true)
+		end
+	end
+	while inFlightSaves > 0 and (os.clock() - start) < timeout do
+		task.wait(0.05)
+	end
 end
 
 function PlayerDataService.DiscardPlayer(player: Player)
@@ -214,15 +345,17 @@ function PlayerDataService.DiscardPlayer(player: Player)
 	end
 	profiles[player.UserId] = nil
 	loadSucceeded[player.UserId] = nil
+	sessionLost[player.UserId] = nil
 end
 
 function PlayerDataService.UnloadPlayer(player: Player)
 	if not player then
 		return
 	end
-	PlayerDataService.SavePlayer(player)
+	PlayerDataService.SavePlayer(player, true)
 	profiles[player.UserId] = nil
 	loadSucceeded[player.UserId] = nil
+	sessionLost[player.UserId] = nil
 end
 
 function PlayerDataService.SyncPlayer(player: Player)
@@ -233,6 +366,39 @@ function PlayerDataService.SyncPlayer(player: Player)
 	local remotes = ReplicatedStorage:WaitForChild("Remotes")
 	local syncRemote = remotes:WaitForChild("Data_Sync") :: RemoteEvent
 	syncRemote:FireClient(player, profile)
+end
+
+function PlayerDataService.HasProcessedReceipt(player: Player, purchaseId: string): boolean
+	local profile = PlayerDataService.GetData(player)
+	if not profile or typeof(purchaseId) ~= "string" or purchaseId == "" then
+		return false
+	end
+	return typeof(profile.ProcessedReceipts) == "table" and profile.ProcessedReceipts[purchaseId] ~= nil
+end
+
+function PlayerDataService.RecordProcessedReceipt(player: Player, purchaseId: string)
+	local profile = PlayerDataService.GetData(player)
+	if not profile or typeof(purchaseId) ~= "string" or purchaseId == "" then
+		return
+	end
+	if typeof(profile.ProcessedReceipts) ~= "table" then
+		profile.ProcessedReceipts = {}
+	end
+	profile.ProcessedReceipts[purchaseId] = os.time()
+
+	-- Bound receipt history to the newest 100 entries to keep profile size small
+	local keys: { { id: string, ts: number } } = {}
+	for id, ts in pairs(profile.ProcessedReceipts) do
+		table.insert(keys, { id = id, ts = if typeof(ts) == "number" then ts else 0 })
+	end
+	if #keys > 100 then
+		table.sort(keys, function(a, b)
+			return a.ts < b.ts
+		end)
+		for i = 1, #keys - 100 do
+			profile.ProcessedReceipts[keys[i].id] = nil
+		end
+	end
 end
 
 function PlayerDataService.NotifyPlayer(player: Player, message: string, color: Color3?)

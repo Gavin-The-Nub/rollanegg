@@ -41,10 +41,17 @@ local function finalizeRoll(player: Player, rollId: string)
 		return nil
 	end
 	local pet = pending.petRecord
-	data.PetInventory[pet.uid] = pet
 	if typeof(data.DiscoveredPets) ~= "table" then
 		data.DiscoveredPets = {}
 	end
+	local alreadyDiscovered = data.DiscoveredPets[pet.petId] == true
+	local isUnmutated = (pet.mutation == nil or pet.mutation == "None")
+	local autoSellMap = if typeof(data.Settings) == "table" then data.Settings.AutoSell else nil
+	local shouldAutoSell = typeof(autoSellMap) == "table"
+		and autoSellMap[pet.rarity] == true
+		and alreadyDiscovered
+		and isUnmutated
+
 	data.DiscoveredPets[pet.petId] = true
 	data.TotalEggsRolled = (data.TotalEggsRolled or 0) + 1
 	local oneIn = pet.oneIn or 1
@@ -53,6 +60,19 @@ local function finalizeRoll(player: Player, rollId: string)
 		data.BestLuckOneIn = oneIn
 		data.BestLuckPetName = pet.name or ""
 	end
+
+	if shouldAutoSell then
+		local sellMult = if GameConfig.Economy and GameConfig.Economy.SellMultiplier then GameConfig.Economy.SellMultiplier else 20
+		local baseVal = math.max(5, math.floor((pet.finalIncome or 0) * sellMult))
+		local cashMult = Boosts.GetPlayerCashMultiplier(player, data)
+		local sellValue = math.floor(baseVal * cashMult)
+		data.Money = (data.Money or 0) + sellValue
+		pet.autoSold = true
+		pet.autoSellValue = sellValue
+	else
+		data.PetInventory[pet.uid] = pet
+	end
+
 	playerData.SyncPlayer(player)
 	if onRollFinished then
 		task.spawn(onRollFinished, player, pet, isNewBestLuck)
@@ -103,6 +123,15 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	local data = playerData.GetData(player)
 	if not data then
 		return { ok = false, error = "Profile not loaded" }
+	end
+
+	local petCount = 0
+	for _ in pairs(data.PetInventory or {}) do
+		petCount += 1
+	end
+	local maxPets = GameConfig.MaxPetInventory or 250
+	if petCount >= maxPets then
+		return { ok = false, error = ("Pet bag is full (%d/%d)! Sell some pets first."):format(petCount, maxPets) }
 	end
 
 	local clampedMeter = math.clamp(meterNormalized, 0, 1)
