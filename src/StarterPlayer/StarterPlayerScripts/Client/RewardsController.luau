@@ -437,13 +437,16 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 		Stroke = 2.8,
 		TextStroke = 2,
 		ZIndex = 43,
+		PadX = 10,
+		PadY = 5,
 	})
 	dailyNavBtn.Name = "DailyRewardButton"
 
 	local dailyNavBadge = Instance.new("Frame")
 	dailyNavBadge.Name = "AlertBadge"
 	dailyNavBadge.Size = UDim2.fromOffset(20, 20)
-	dailyNavBadge.Position = UDim2.new(1, 8, 0, -6)
+	-- Compensate for dailyNavBtn's UIPadding (10px X, 5px Y) so the badge sits cleanly on its top-right corner
+	dailyNavBadge.Position = UDim2.new(1, 10, 0, -11)
 	dailyNavBadge.AnchorPoint = Vector2.new(0.5, 0)
 	dailyNavBadge.BackgroundColor3 = Color3.new(1, 1, 1)
 	dailyNavBadge.Visible = false
@@ -618,13 +621,16 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 		Stroke = 2.8,
 		TextStroke = 2,
 		ZIndex = 43,
+		PadX = 10,
+		PadY = 5,
 	})
 	giftsNavBtn.Name = "FreeGiftsButton"
 
 	local giftsNavBadge = Instance.new("Frame")
 	giftsNavBadge.Name = "ReadyBadge"
 	giftsNavBadge.Size = UDim2.fromOffset(20, 20)
-	giftsNavBadge.Position = UDim2.new(1, 8, 0, -6)
+	-- Compensate for giftsNavBtn's UIPadding (10px X, 5px Y) so the badge sits cleanly on its top-right corner
+	giftsNavBadge.Position = UDim2.new(1, 10, 0, -11)
 	giftsNavBadge.AnchorPoint = Vector2.new(0.5, 0)
 	giftsNavBadge.BackgroundColor3 = Color3.new(1, 1, 1)
 	giftsNavBadge.Visible = false
@@ -762,6 +768,8 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 		Stroke = 3.2,
 		TextStroke = 2.6,
 		ZIndex = 43,
+		PadX = 16,
+		PadY = 7,
 	})
 	dailyClaimBtn.Name = "DailyClaimButton"
 	dailyClaimBtn:SetAttribute("BounceDisabled", true)

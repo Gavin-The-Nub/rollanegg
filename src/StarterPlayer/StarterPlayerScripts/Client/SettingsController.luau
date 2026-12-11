@@ -2,12 +2,12 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local IconImages = require(Config:WaitForChild("IconImages"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local ClientAudio = require(script.Parent:WaitForChild("ClientAudio"))
@@ -22,12 +22,17 @@ local MIN_WALK_SPEED = 16
 local MAX_WALK_SPEED = 30
 local INVOKE_COOLDOWN = 0.18
 
-local HEADER_TOP = Color3.fromRGB(145, 166, 206)
-local HEADER_BOT = Color3.fromRGB(108, 128, 172)
-local CARD_TOP = Color3.fromRGB(32, 38, 46)
-local CARD_BOT = Color3.fromRGB(22, 26, 32)
-local OFF_TOP = Color3.fromRGB(72, 78, 92)
-local OFF_BOT = Color3.fromRGB(48, 52, 62)
+local PANEL_TOP = Color3.fromRGB(26, 30, 34)
+local PANEL_BOT = Color3.fromRGB(18, 21, 25)
+local CARD_TOP = Color3.fromRGB(24, 27, 32)
+local CARD_BOT = Color3.fromRGB(17, 19, 23)
+local CARD_STROKE = Color3.fromRGB(78, 84, 94)
+local SLIDER_FILL_TOP = Color3.fromRGB(65, 190, 255)
+local SLIDER_FILL_BOT = Color3.fromRGB(12, 118, 240)
+local SWITCH_ON_TOP = Color3.fromRGB(108, 244, 24)
+local SWITCH_ON_BOT = Color3.fromRGB(52, 188, 12)
+local OFF_TOP = Color3.fromRGB(78, 84, 96)
+local OFF_BOT = Color3.fromRGB(50, 54, 64)
 
 local DEFAULT_SETTINGS = {
 	MusicEnabled = true,
@@ -323,274 +328,232 @@ local function applyAllPlotsAnimalVisibility(yourAnimals: string, otherAnimals: 
 end
 
 -- =========================================================================
--- Vector Icon Builders (zero external image strings)
--- =========================================================================
-local function makeBar(
-	parent: Instance,
-	size: UDim2,
-	pos: UDim2,
-	color: Color3,
-	z: number,
-	rotation: number?,
-	corner: number?,
-	stroke: number?
-): Frame
-	local f = Instance.new("Frame")
-	f.Size = size
-	f.Position = pos
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.BackgroundColor3 = color
-	f.BorderSizePixel = 0
-	f.Rotation = rotation or 0
-	f.ZIndex = z
-	f.Parent = parent
-	if corner and corner > 0 then
-		UIStyle.Corner(f, corner)
-	end
-	if stroke and stroke > 0 then
-		UIStyle.Stroke(f, stroke)
-	end
-	return f
-end
-
-local function buildMusicIcon(slot: Frame)
-	local pink = Color3.fromRGB(255, 110, 195)
-	makeBar(slot, UDim2.fromOffset(12, 9), UDim2.fromOffset(14, 32), pink, 44, -15, 6, 2)
-	makeBar(slot, UDim2.fromOffset(12, 9), UDim2.fromOffset(30, 29), pink, 44, -15, 6, 2)
-	makeBar(slot, UDim2.fromOffset(4, 21), UDim2.fromOffset(18, 21), pink, 43, 0, 2, 2)
-	makeBar(slot, UDim2.fromOffset(4, 21), UDim2.fromOffset(34, 18), pink, 43, 0, 2, 2)
-	makeBar(slot, UDim2.fromOffset(21, 6), UDim2.fromOffset(26, 10), pink, 45, -10, 3, 2)
-end
-
-local function buildSoundsIcon(slot: Frame)
-	local bodyCol = Color3.fromRGB(165, 220, 255)
-	local waveCol = Color3.fromRGB(115, 240, 255)
-	makeBar(slot, UDim2.fromOffset(10, 14), UDim2.fromOffset(11, 22), bodyCol, 44, 0, 3, 2)
-	makeBar(slot, UDim2.fromOffset(12, 24), UDim2.fromOffset(19, 22), bodyCol, 43, 0, 4, 2)
-	makeBar(slot, UDim2.fromOffset(4, 13), UDim2.fromOffset(30, 22), waveCol, 44, 0, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(4, 22), UDim2.fromOffset(37, 22), waveCol, 44, 0, 2, 1.5)
-end
-
-local function buildWalkSpeedIcon(slot: Frame)
-	local shoeBlue = Color3.fromRGB(85, 200, 255)
-	local soleWhite = Color3.fromRGB(240, 245, 255)
-	makeBar(slot, UDim2.fromOffset(10, 3), UDim2.fromOffset(8, 17), Color3.fromRGB(255, 230, 95), 43, 0, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(7, 3), UDim2.fromOffset(9, 24), Color3.fromRGB(255, 230, 95), 43, 0, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(12, 12), UDim2.fromOffset(21, 17), shoeBlue, 43, 0, 4, 2)
-	makeBar(slot, UDim2.fromOffset(24, 11), UDim2.fromOffset(26, 23), shoeBlue, 44, 0, 5, 2)
-	makeBar(slot, UDim2.fromOffset(26, 6), UDim2.fromOffset(26, 29), soleWhite, 45, 0, 3, 2)
-end
-
-local function buildGraphicsIcon(slot: Frame)
-	local gold = Color3.fromRGB(255, 220, 55)
-	makeBar(slot, UDim2.fromOffset(10, 20), UDim2.fromOffset(24, 14), gold, 44, 26, 3, 2)
-	makeBar(slot, UDim2.fromOffset(16, 6), UDim2.fromOffset(23, 22), gold, 45, 0, 2, 0)
-	makeBar(slot, UDim2.fromOffset(10, 20), UDim2.fromOffset(21, 30), gold, 44, 26, 3, 2)
-end
-
-local function buildLeafIcon(slot: Frame)
-	local green = Color3.fromRGB(95, 235, 95)
-	local darkGreen = Color3.fromRGB(40, 145, 50)
-	makeBar(slot, UDim2.fromOffset(28, 18), UDim2.fromOffset(23, 21), green, 43, -28, 10, 2)
-	makeBar(slot, UDim2.fromOffset(22, 3), UDim2.fromOffset(20, 24), darkGreen, 44, -28, 2, 0)
-	makeBar(slot, UDim2.fromOffset(8, 3), UDim2.fromOffset(10, 32), darkGreen, 43, -38, 2, 1.5)
-end
-
-local function buildCutscenesIcon(slot: Frame)
-	local orange = Color3.fromRGB(255, 195, 65)
-	makeBar(slot, UDim2.fromOffset(13, 5), UDim2.fromOffset(14, 17), orange, 44, 34, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(13, 5), UDim2.fromOffset(14, 25), orange, 44, -34, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(13, 5), UDim2.fromOffset(29, 17), orange, 44, 34, 2, 1.5)
-	makeBar(slot, UDim2.fromOffset(13, 5), UDim2.fromOffset(29, 25), orange, 44, -34, 2, 1.5)
-end
-
-local function buildTicketIcon(slot: Frame)
-	local ticket = makeBar(slot, UDim2.fromOffset(34, 22), UDim2.fromOffset(22, 22), Color3.new(1, 1, 1), 43, -12, 5, 2.2)
-	UIStyle.Gradient(ticket, UIStyle.Colors.YellowA, UIStyle.Colors.YellowB, 90)
-	local inner = Instance.new("Frame")
-	inner.Size = UDim2.new(1, -8, 1, -8)
-	inner.Position = UDim2.fromScale(0.5, 0.5)
-	inner.AnchorPoint = Vector2.new(0.5, 0.5)
-	inner.BackgroundTransparency = 1
-	inner.ZIndex = 44
-	inner.Parent = ticket
-	UIStyle.Corner(inner, 3)
-	UIStyle.Stroke(inner, 1.5, Color3.fromRGB(165, 95, 10))
-end
-
-local VECTOR_ICON_BUILDERS: { [string]: (Frame) -> () } = {
-	Music = buildMusicIcon,
-	Sounds = buildSoundsIcon,
-	WalkSpeed = buildWalkSpeedIcon,
-	Graphics = buildGraphicsIcon,
-	Leaf = buildLeafIcon,
-	Cutscenes = buildCutscenesIcon,
-	Ticket = buildTicketIcon,
-}
-
--- =========================================================================
 -- Setting Card & Control Builders
 -- =========================================================================
+local function createSettingsModal(rootGui: ScreenGui): Frame
+	local panel = Instance.new("Frame")
+	panel.Name = "SettingsModal"
+	panel.Size = UDim2.fromOffset(560, 436)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.BackgroundColor3 = Color3.new(1, 1, 1)
+	panel.Visible = false
+	panel.ZIndex = 40
+	panel.Parent = rootGui
+	UIStyle.Corner(panel, 14)
+	UIStyle.Stroke(panel, 3.5, UIStyle.Colors.StrokeDark)
+	UIStyle.Gradient(panel, PANEL_TOP, PANEL_BOT, 90)
+
+	local clip = Instance.new("Frame")
+	clip.Name = "Clip"
+	clip.Size = UDim2.fromScale(1, 1)
+	clip.BackgroundTransparency = 1
+	clip.ClipsDescendants = true
+	clip.ZIndex = 40
+	clip.Parent = panel
+	UIStyle.Corner(clip, 14)
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 56)
+	header.BackgroundColor3 = Color3.new(1, 1, 1)
+	header.BorderSizePixel = 0
+	header.ZIndex = 41
+	header.Parent = clip
+
+	local headerGrad = Instance.new("UIGradient")
+	headerGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 44, 50)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(68, 74, 82)),
+		ColorSequenceKeypoint.new(0.72, Color3.fromRGB(98, 104, 114)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 52, 60)),
+	})
+	headerGrad.Rotation = 8
+	headerGrad.Parent = header
+
+	for _, stripeInfo in ipairs({ { x = 0.56, w = 44 }, { x = 0.66, w = 22 } }) do
+		local stripe = Instance.new("Frame")
+		stripe.Size = UDim2.fromOffset(stripeInfo.w, 96)
+		stripe.Position = UDim2.fromScale(stripeInfo.x, 0.5)
+		stripe.AnchorPoint = Vector2.new(0.5, 0.5)
+		stripe.Rotation = 18
+		stripe.BackgroundColor3 = Color3.new(1, 1, 1)
+		stripe.BackgroundTransparency = 0.91
+		stripe.BorderSizePixel = 0
+		stripe.ZIndex = 41
+		stripe.Parent = header
+	end
+
+	local divider = Instance.new("Frame")
+	divider.Size = UDim2.new(1, 0, 0, 2.5)
+	divider.Position = UDim2.new(0, 0, 1, -2.5)
+	divider.BackgroundColor3 = UIStyle.Colors.StrokeDark
+	divider.BorderSizePixel = 0
+	divider.ZIndex = 42
+	divider.Parent = header
+
+	UIStyle.Text({
+		Parent = header,
+		Text = "Settings",
+		Size = UDim2.new(0.6, 0, 0, 36),
+		Position = UDim2.new(0, 18, 0.5, -1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		AlignX = Enum.TextXAlignment.Left,
+		StrokeThickness = 3.5,
+		ZIndex = 43,
+	})
+
+	local closeBtn = UIStyle.GlossButton({
+		Parent = header,
+		Text = "X",
+		Size = UDim2.fromOffset(40, 38),
+		Position = UDim2.new(1, -10, 0.5, -1),
+		AnchorPoint = Vector2.new(1, 0.5),
+		TopColor = UIStyle.Colors.RedA,
+		BottomColor = UIStyle.Colors.RedB,
+		Corner = 8,
+		Stroke = 2.5,
+		TextStroke = 3,
+		ZIndex = 43,
+		PadX = 8,
+		PadY = 6,
+	})
+	closeBtn.MouseButton1Click:Connect(function()
+		panel.Visible = false
+	end)
+
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if panel.Visible then
+			for _, child in ipairs(rootGui:GetChildren()) do
+				if child ~= panel and child:IsA("Frame") and string.sub(child.Name, -5) == "Modal" then
+					child.Visible = false
+				end
+			end
+		end
+	end)
+
+	return panel
+end
+
 local function createSettingCard(parent: Instance, order: number, height: number): Frame
 	local card = Instance.new("Frame")
 	card.Name = "SettingCard_" .. tostring(order)
-	card.Size = UDim2.new(1, -10, 0, height)
+	card.Size = UDim2.new(1, 0, 0, height)
 	card.BackgroundColor3 = Color3.new(1, 1, 1)
 	card.LayoutOrder = order
 	card.ZIndex = 42
 	card.Parent = parent
-	UIStyle.Corner(card, 12)
-	UIStyle.Stroke(card, 2.5, UIStyle.Colors.StrokeDark)
+	UIStyle.Corner(card, 10)
+	UIStyle.Stroke(card, 1.5, CARD_STROKE, 0.15)
 	UIStyle.Gradient(card, CARD_TOP, CARD_BOT, 90)
 	return card
 end
 
-local function createIconContainer(card: Frame, pos: UDim2, anchor: Vector2, vectorKind: string?, imageAsset: string?): Frame
-	local slot = Instance.new("Frame")
-	slot.Size = UDim2.fromOffset(44, 44)
-	slot.Position = pos
-	slot.AnchorPoint = anchor
-	slot.BackgroundTransparency = 1
-	slot.ZIndex = 43
-	slot.Parent = card
-	if vectorKind and VECTOR_ICON_BUILDERS[vectorKind] then
-		VECTOR_ICON_BUILDERS[vectorKind](slot)
-	elseif imageAsset then
-		local img = Instance.new("ImageLabel")
-		img.Size = UDim2.fromScale(1, 1)
-		img.BackgroundTransparency = 1
-		img.Image = imageAsset
-		img.ScaleType = Enum.ScaleType.Fit
-		img.ZIndex = 44
-		img.Parent = slot
-	end
-	return slot
-end
-
-local function setGlossButtonColors(btn: TextButton, topCol: Color3, botCol: Color3)
+local function setGlossButtonColors(btn: GuiObject, topCol: Color3, botCol: Color3)
 	local grad = btn:FindFirstChildOfClass("UIGradient")
 	if grad then
 		grad.Color = ColorSequence.new(topCol, botCol)
 	end
 end
 
-local function createTogglePair(
-	card: Frame,
-	leftLabel: string,
-	rightLabel: string,
-	onPickLeft: (boolean) -> ()
-): (boolean) -> ()
-	local holder = Instance.new("Frame")
-	holder.Size = UDim2.fromOffset(162, 36)
-	holder.Position = UDim2.new(1, -12, 0.5, 0)
-	holder.AnchorPoint = Vector2.new(1, 0.5)
-	holder.BackgroundTransparency = 1
-	holder.ZIndex = 43
-	holder.Parent = card
-
-	local leftBtn = UIStyle.GlossButton({
-		Parent = holder,
-		Text = leftLabel,
-		Size = UDim2.fromOffset(77, 34),
-		Position = UDim2.fromOffset(0, 1),
-		TopColor = UIStyle.Colors.GreenA,
-		BottomColor = UIStyle.Colors.GreenB,
-		Corner = 9,
-		Stroke = 2.5,
-		TextStroke = 2,
-		ZIndex = 44,
-	})
-	local rightBtn = UIStyle.GlossButton({
-		Parent = holder,
-		Text = rightLabel,
-		Size = UDim2.fromOffset(77, 34),
-		Position = UDim2.fromOffset(85, 1),
-		TopColor = OFF_TOP,
-		BottomColor = OFF_BOT,
-		Corner = 9,
-		Stroke = 2.5,
-		TextStroke = 2,
-		ZIndex = 44,
-	})
-
-	leftBtn.MouseButton1Click:Connect(function()
-		onPickLeft(true)
-	end)
-	rightBtn.MouseButton1Click:Connect(function()
-		onPickLeft(false)
-	end)
-
-	return function(isLeftActive: boolean)
-		if isLeftActive then
-			setGlossButtonColors(leftBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB)
-			setGlossButtonColors(rightBtn, OFF_TOP, OFF_BOT)
-		else
-			setGlossButtonColors(leftBtn, OFF_TOP, OFF_BOT)
-			setGlossButtonColors(rightBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB)
-		end
-	end
-end
-
 local function createToggleCard(props: {
 	Parent: Instance,
 	Order: number,
-	IconKind: string,
 	Title: string,
-	Subtitle: string,
-	LeftLabel: string,
-	RightLabel: string,
-	OnSelect: (boolean) -> (),
+	ActiveLabel: string,
+	InactiveLabel: string,
+	OnToggle: () -> (),
 }): (boolean) -> ()
-	local card = createSettingCard(props.Parent, props.Order, 74)
-	createIconContainer(card, UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5), props.IconKind, nil)
+	local card = createSettingCard(props.Parent, props.Order, 52)
 
 	UIStyle.Text({
 		Parent = card,
 		Text = props.Title,
-		Size = UDim2.new(1, -252, 0, 26),
-		Position = UDim2.fromOffset(66, 8),
+		Size = UDim2.new(1, -210, 0, 24),
+		Position = UDim2.new(0, 16, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
 		AlignX = Enum.TextXAlignment.Left,
 		StrokeThickness = 2.5,
 		ZIndex = 43,
 	})
 
-	local sub = UIStyle.Text({
+	local statusLbl = UIStyle.Text({
 		Parent = card,
-		Text = props.Subtitle,
-		Size = UDim2.new(1, -252, 0, 32),
-		Position = UDim2.fromOffset(66, 35),
-		Color = Color3.fromRGB(190, 202, 220),
-		AlignX = Enum.TextXAlignment.Left,
-		StrokeThickness = 1.8,
+		Text = props.ActiveLabel,
+		Size = UDim2.fromOffset(72, 22),
+		Position = UDim2.new(1, -104, 0.5, 0),
+		AnchorPoint = Vector2.new(1, 0.5),
+		AlignX = Enum.TextXAlignment.Right,
+		StrokeThickness = 2.5,
 		ZIndex = 43,
 	})
-	sub.TextWrapped = true
 
-	return createTogglePair(card, props.LeftLabel, props.RightLabel, props.OnSelect)
+	local pill = Instance.new("TextButton")
+	pill.Name = "TogglePill"
+	pill.Text = ""
+	pill.AutoButtonColor = false
+	pill.Size = UDim2.fromOffset(78, 32)
+	pill.Position = UDim2.new(1, -14, 0.5, 0)
+	pill.AnchorPoint = Vector2.new(1, 0.5)
+	pill.BackgroundColor3 = Color3.new(1, 1, 1)
+	pill.ZIndex = 43
+	pill.Parent = card
+	UIStyle.Corner(pill, 16)
+	UIStyle.Stroke(pill, 2.2, UIStyle.Colors.StrokeDark)
+	UIStyle.Gradient(pill, SWITCH_ON_TOP, SWITCH_ON_BOT, 90)
+
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.Size = UDim2.fromOffset(32, 24)
+	knob.Position = UDim2.new(1, -20, 0.5, 0)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.ZIndex = 44
+	knob.Parent = pill
+	UIStyle.Corner(knob, 12)
+	UIStyle.Stroke(knob, 1.5, Color3.fromRGB(22, 26, 32), 0.35)
+	UIStyle.Gradient(knob, Color3.fromRGB(255, 255, 255), Color3.fromRGB(226, 232, 240), 90)
+
+	pill.MouseButton1Click:Connect(props.OnToggle)
+
+	local firstSync = true
+	return function(isActive: boolean)
+		statusLbl.Text = if isActive then props.ActiveLabel else props.InactiveLabel
+		if isActive then
+			setGlossButtonColors(pill, SWITCH_ON_TOP, SWITCH_ON_BOT)
+		else
+			setGlossButtonColors(pill, OFF_TOP, OFF_BOT)
+		end
+		local targetPos = if isActive then UDim2.new(1, -20, 0.5, 0) else UDim2.new(0, 20, 0.5, 0)
+		if firstSync then
+			firstSync = false
+			knob.Position = targetPos
+		else
+			TweenService:Create(knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = targetPos,
+			}):Play()
+		end
+	end
 end
 
 local function createSliderCard(props: {
 	Parent: Instance,
 	Order: number,
-	IconKind: string,
 	Title: string,
 	Min: number,
 	Max: number,
-	Step: number,
 	FormatValue: (number) -> string,
-	HasOnOff: boolean,
-	OnToggleEnabled: (() -> ())?,
 	OnPreview: (number) -> (),
 	OnCommit: (number) -> (),
-}): (number, boolean?) -> ()
-	local card = createSettingCard(props.Parent, props.Order, 90)
-	createIconContainer(card, UDim2.fromOffset(12, 6), Vector2.zero, props.IconKind, nil)
+}): (number) -> ()
+	local card = createSettingCard(props.Parent, props.Order, 52)
 
 	UIStyle.Text({
 		Parent = card,
 		Text = props.Title,
-		Size = UDim2.fromOffset(160, 28),
-		Position = UDim2.fromOffset(64, 10),
+		Size = UDim2.fromOffset(140, 24),
+		Position = UDim2.new(0, 16, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
 		AlignX = Enum.TextXAlignment.Left,
 		StrokeThickness = 2.5,
 		ZIndex = 43,
@@ -599,94 +562,66 @@ local function createSliderCard(props: {
 	local readoutLbl = UIStyle.Text({
 		Parent = card,
 		Text = props.FormatValue(props.Max),
-		Size = UDim2.fromOffset(74, 28),
-		Position = UDim2.new(1, if props.HasOnOff then -102 else -14, 0, 10),
-		AnchorPoint = Vector2.new(1, 0),
-		Color = UIStyle.Colors.YellowA,
+		Size = UDim2.fromOffset(60, 24),
+		Position = UDim2.new(1, -16, 0.5, 0),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Color = Color3.new(1, 1, 1),
 		AlignX = Enum.TextXAlignment.Right,
 		StrokeThickness = 2.5,
 		ZIndex = 43,
 	})
 
-	local toggleBtn: TextButton? = nil
-	if props.HasOnOff then
-		local btn = UIStyle.GlossButton({
-			Parent = card,
-			Text = "ON",
-			Size = UDim2.fromOffset(76, 30),
-			Position = UDim2.new(1, -14, 0, 9),
-			AnchorPoint = Vector2.new(1, 0),
-			TopColor = UIStyle.Colors.GreenA,
-			BottomColor = UIStyle.Colors.GreenB,
-			Corner = 9,
-			Stroke = 2.5,
-			TextStroke = 2,
-			ZIndex = 44,
-		})
-		btn.MouseButton1Click:Connect(function()
-			if props.OnToggleEnabled then
-				props.OnToggleEnabled()
-			end
-		end)
-		toggleBtn = btn
-	end
+	local hitbox = Instance.new("TextButton")
+	hitbox.Name = "SliderTrack"
+	hitbox.Text = ""
+	hitbox.AutoButtonColor = false
+	hitbox.Size = UDim2.new(1, -252, 0, 32)
+	hitbox.Position = UDim2.new(0, 164, 0.5, 0)
+	hitbox.AnchorPoint = Vector2.new(0, 0.5)
+	hitbox.BackgroundTransparency = 1
+	hitbox.ZIndex = 43
+	hitbox.Parent = card
 
-	local minusBtn = UIStyle.GlossButton({
-		Parent = card,
-		Text = "-",
-		Size = UDim2.fromOffset(32, 28),
-		Position = UDim2.fromOffset(64, 51),
-		TopColor = OFF_TOP,
-		BottomColor = OFF_BOT,
-		Corner = 8,
-		Stroke = 2,
-		TextStroke = 2,
-		ZIndex = 44,
-	})
-
-	local track = Instance.new("TextButton")
-	track.Name = "SliderTrack"
-	track.Text = ""
-	track.AutoButtonColor = false
-	track.Size = UDim2.new(1, -158, 0, 22)
-	track.Position = UDim2.fromOffset(104, 54)
-	track.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
+	local track = Instance.new("Frame")
+	track.Name = "TrackBar"
+	track.Size = UDim2.new(1, 0, 0, 12)
+	track.Position = UDim2.fromScale(0, 0.5)
+	track.AnchorPoint = Vector2.new(0, 0.5)
+	track.BackgroundColor3 = Color3.fromRGB(12, 14, 18)
 	track.ZIndex = 43
-	track.Parent = card
-	UIStyle.Corner(track, 9)
-	UIStyle.Stroke(track, 2.2)
+	track.Parent = hitbox
+	UIStyle.Corner(track, 6)
+	UIStyle.Stroke(track, 1.5, Color3.fromRGB(6, 8, 10))
 
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.fromScale(1, 1)
 	fill.BackgroundColor3 = Color3.new(1, 1, 1)
 	fill.ZIndex = 44
 	fill.Parent = track
-	UIStyle.Corner(fill, 9)
-	UIStyle.Gradient(fill, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
+	UIStyle.Corner(fill, 6)
+	UIStyle.Gradient(fill, SLIDER_FILL_TOP, SLIDER_FILL_BOT, 90)
 
-	local plusBtn = UIStyle.GlossButton({
-		Parent = card,
-		Text = "+",
-		Size = UDim2.fromOffset(32, 28),
-		Position = UDim2.new(1, -14, 0, 51),
-		AnchorPoint = Vector2.new(1, 0),
-		TopColor = OFF_TOP,
-		BottomColor = OFF_BOT,
-		Corner = 8,
-		Stroke = 2,
-		TextStroke = 2,
-		ZIndex = 44,
-	})
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.Size = UDim2.fromOffset(22, 22)
+	knob.Position = UDim2.fromScale(1, 0.5)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.ZIndex = 45
+	knob.Parent = track
+	UIStyle.Corner(knob, 11)
+	UIStyle.Stroke(knob, 2, UIStyle.Colors.StrokeDark)
+	UIStyle.Gradient(knob, Color3.fromRGB(255, 255, 255), Color3.fromRGB(220, 228, 238), 90)
 
-	local currentVal = props.Max
 	local dragging = false
 
 	local function applyVisual(val: number)
-		currentVal = math.clamp(math.floor(val + 0.5), props.Min, props.Max)
+		local clamped = math.clamp(math.floor(val + 0.5), props.Min, props.Max)
 		local span = math.max(1, props.Max - props.Min)
-		local frac = math.clamp((currentVal - props.Min) / span, 0, 1)
+		local frac = math.clamp((clamped - props.Min) / span, 0, 1)
 		fill.Size = UDim2.fromScale(frac, 1)
-		readoutLbl.Text = props.FormatValue(currentVal)
+		knob.Position = UDim2.fromScale(frac, 0.5)
+		readoutLbl.Text = props.FormatValue(clamped)
 	end
 
 	local function valFromX(screenX: number): number
@@ -694,7 +629,7 @@ local function createSliderCard(props: {
 		return math.clamp(math.floor(props.Min + rel * (props.Max - props.Min) + 0.5), props.Min, props.Max)
 	end
 
-	track.InputBegan:Connect(function(input)
+	hitbox.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			local v = valFromX(input.Position.X)
@@ -718,36 +653,9 @@ local function createSliderCard(props: {
 		end
 	end)
 
-	minusBtn.MouseButton1Click:Connect(function()
-		local v = math.clamp(currentVal - props.Step, props.Min, props.Max)
-		if v == currentVal then
-			return
-		end
-		applyVisual(v)
-		props.OnPreview(v)
-		props.OnCommit(v)
-	end)
-	plusBtn.MouseButton1Click:Connect(function()
-		local v = math.clamp(currentVal + props.Step, props.Min, props.Max)
-		if v == currentVal then
-			return
-		end
-		applyVisual(v)
-		props.OnPreview(v)
-		props.OnCommit(v)
-	end)
-
-	return function(newVal: number, enabled: boolean?)
+	return function(newVal: number)
 		if not dragging then
 			applyVisual(newVal)
-		end
-		if toggleBtn and enabled ~= nil then
-			toggleBtn.Text = if enabled then "ON" else "OFF"
-			if enabled then
-				setGlossButtonColors(toggleBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB)
-			else
-				setGlossButtonColors(toggleBtn, UIStyle.Colors.RedA, UIStyle.Colors.RedB)
-			end
 		end
 	end
 end
@@ -758,40 +666,39 @@ local function createAutoSellCard(
 	onToggleRarity: (string) -> (),
 	onAllOff: () -> ()
 ): ({ [string]: boolean }) -> ()
-	local card = createSettingCard(parent, order, 176)
-	createIconContainer(card, UDim2.fromOffset(12, 8), Vector2.zero, nil, IconImages.Cash)
+	local card = createSettingCard(parent, order, 152)
 
 	UIStyle.Text({
 		Parent = card,
 		Text = "Auto Sell",
-		Size = UDim2.new(1, -80, 0, 24),
-		Position = UDim2.fromOffset(66, 6),
+		Size = UDim2.fromOffset(120, 24),
+		Position = UDim2.fromOffset(16, 10),
 		AlignX = Enum.TextXAlignment.Left,
 		StrokeThickness = 2.5,
 		ZIndex = 43,
 	})
 
-	local sub = UIStyle.Text({
+	UIStyle.Text({
 		Parent = card,
-		Text = "Rolls of the rarities you pick sell straight away. New and mutated animals are kept.",
-		Size = UDim2.new(1, -80, 0, 28),
-		Position = UDim2.fromOffset(66, 30),
-		Color = Color3.fromRGB(190, 202, 220),
-		AlignX = Enum.TextXAlignment.Left,
+		Text = "Keeps new & mutated animals",
+		Size = UDim2.new(1, -156, 0, 18),
+		Position = UDim2.new(1, -16, 0, 13),
+		AnchorPoint = Vector2.new(1, 0),
+		Color = Color3.fromRGB(175, 186, 204),
+		AlignX = Enum.TextXAlignment.Right,
 		StrokeThickness = 1.6,
 		ZIndex = 43,
 	})
-	sub.TextWrapped = true
 
 	local gridHolder = Instance.new("Frame")
-	gridHolder.Position = UDim2.fromOffset(12, 64)
-	gridHolder.Size = UDim2.new(1, -24, 0, 102)
+	gridHolder.Position = UDim2.fromOffset(14, 42)
+	gridHolder.Size = UDim2.new(1, -28, 0, 100)
 	gridHolder.BackgroundTransparency = 1
 	gridHolder.ZIndex = 43
 	gridHolder.Parent = card
 
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(98, 30)
+	grid.CellSize = UDim2.fromOffset(92, 29)
 	grid.CellPadding = UDim2.fromOffset(6, 6)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = gridHolder
@@ -801,13 +708,15 @@ local function createAutoSellCard(
 		local rBtn = UIStyle.GlossButton({
 			Parent = gridHolder,
 			Text = r.Name,
-			Size = UDim2.fromOffset(98, 30),
+			Size = UDim2.fromOffset(92, 29),
 			TopColor = OFF_TOP,
 			BottomColor = OFF_BOT,
 			Corner = 8,
 			Stroke = 2,
 			TextStroke = 2,
 			ZIndex = 44,
+			PadX = 8,
+			PadY = 5,
 		})
 		rBtn.LayoutOrder = idx
 		rBtn.TextColor3 = r.Color
@@ -820,13 +729,15 @@ local function createAutoSellCard(
 	local allOffBtn = UIStyle.GlossButton({
 		Parent = gridHolder,
 		Text = "ALL OFF",
-		Size = UDim2.fromOffset(98, 30),
+		Size = UDim2.fromOffset(92, 29),
 		TopColor = UIStyle.Colors.RedA,
 		BottomColor = UIStyle.Colors.RedB,
 		Corner = 8,
 		Stroke = 2.2,
 		TextStroke = 2,
 		ZIndex = 44,
+		PadX = 8,
+		PadY = 5,
 	})
 	allOffBtn.LayoutOrder = #RarityConfig.List + 1
 	allOffBtn.MouseButton1Click:Connect(onAllOff)
@@ -836,7 +747,7 @@ local function createAutoSellCard(
 			local active = autoSellMap[rName] == true
 			local stroke = entry.btn:FindFirstChildOfClass("UIStroke")
 			if active then
-				setGlossButtonColors(entry.btn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB)
+				setGlossButtonColors(entry.btn, SWITCH_ON_TOP, SWITCH_ON_BOT)
 				entry.btn.TextColor3 = Color3.new(1, 1, 1)
 				if stroke then
 					stroke.Color = Color3.fromRGB(35, 120, 20)
@@ -853,14 +764,13 @@ local function createAutoSellCard(
 end
 
 local function createCodesCard(parent: Instance, order: number, onRedeem: (string, () -> ()) -> ())
-	local card = createSettingCard(parent, order, 68)
-	createIconContainer(card, UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5), "Ticket", nil)
+	local card = createSettingCard(parent, order, 54)
 
 	UIStyle.Text({
 		Parent = card,
 		Text = "Codes",
-		Size = UDim2.fromOffset(76, 32),
-		Position = UDim2.new(0, 66, 0.5, 0),
+		Size = UDim2.fromOffset(78, 24),
+		Position = UDim2.new(0, 16, 0.5, 0),
 		AnchorPoint = Vector2.new(0, 0.5),
 		AlignX = Enum.TextXAlignment.Left,
 		StrokeThickness = 2.5,
@@ -869,21 +779,21 @@ local function createCodesCard(parent: Instance, order: number, onRedeem: (strin
 
 	local codeBox = Instance.new("TextBox")
 	codeBox.Name = "CodeInput"
-	codeBox.Size = UDim2.new(1, -274, 0, 36)
-	codeBox.Position = UDim2.new(0, 148, 0.5, 0)
+	codeBox.Size = UDim2.new(1, -222, 0, 34)
+	codeBox.Position = UDim2.new(0, 100, 0.5, 0)
 	codeBox.AnchorPoint = Vector2.new(0, 0.5)
-	codeBox.BackgroundColor3 = Color3.fromRGB(16, 20, 26)
+	codeBox.BackgroundColor3 = Color3.fromRGB(12, 14, 18)
 	codeBox.FontFace = UIStyle.Font
 	codeBox.TextScaled = true
 	codeBox.Text = ""
 	codeBox.PlaceholderText = "Enter code"
-	codeBox.PlaceholderColor3 = Color3.fromRGB(140, 150, 170)
+	codeBox.PlaceholderColor3 = Color3.fromRGB(130, 140, 158)
 	codeBox.TextColor3 = Color3.new(1, 1, 1)
 	codeBox.ClearTextOnFocus = false
 	codeBox.ZIndex = 43
 	codeBox.Parent = card
-	UIStyle.Corner(codeBox, 9)
-	UIStyle.Stroke(codeBox, 2.2)
+	UIStyle.Corner(codeBox, 8)
+	UIStyle.Stroke(codeBox, 1.8, Color3.fromRGB(58, 64, 74))
 
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, 10)
@@ -895,15 +805,17 @@ local function createCodesCard(parent: Instance, order: number, onRedeem: (strin
 	local redeemBtn = UIStyle.GlossButton({
 		Parent = card,
 		Text = "REDEEM",
-		Size = UDim2.fromOffset(104, 36),
-		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(96, 34),
+		Position = UDim2.new(1, -14, 0.5, 0),
 		AnchorPoint = Vector2.new(1, 0.5),
-		TopColor = UIStyle.Colors.GreenA,
-		BottomColor = UIStyle.Colors.GreenB,
-		Corner = 9,
-		Stroke = 2.5,
+		TopColor = SWITCH_ON_TOP,
+		BottomColor = SWITCH_ON_BOT,
+		Corner = 8,
+		Stroke = 2.2,
 		TextStroke = 2,
 		ZIndex = 44,
+		PadX = 10,
+		PadY = 5,
 	})
 
 	local function submit()
@@ -925,35 +837,27 @@ end
 function SettingsController.Init(rootGui: ScreenGui): () -> ()
 	lastAppliedGraphics = nil
 	table.clear(savedEffectEnabled)
-	local panel, header = UIStyle.ModalPanel(rootGui, "SettingsModal", 580, 440, "Settings", { HEADER_TOP, HEADER_BOT })
-
-	local headerIcon = Instance.new("ImageLabel")
-	headerIcon.Name = "SettingsIcon"
-	headerIcon.Size = UDim2.fromOffset(44, 44)
-	headerIcon.Position = UDim2.new(0, 8, 0.5, 0)
-	headerIcon.AnchorPoint = Vector2.new(0, 0.5)
-	headerIcon.BackgroundTransparency = 1
-	headerIcon.Image = IconImages.Settings
-	headerIcon.ScaleType = Enum.ScaleType.Fit
-	headerIcon.ZIndex = 42
-	headerIcon.Parent = header
-
-	local headerTitle = header:FindFirstChildOfClass("TextLabel")
-	if headerTitle then
-		headerTitle.Position = UDim2.fromOffset(58, 4)
-		headerTitle.Size = UDim2.new(0.65, 0, 0.82, 0)
-	end
+	local panel = createSettingsModal(rootGui)
+	local clip = panel:WaitForChild("Clip")
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -28, 1, -76)
-	scroll.Position = UDim2.fromOffset(14, 64)
+	scroll.Size = UDim2.new(1, -24, 1, -68)
+	scroll.Position = UDim2.fromOffset(12, 62)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll.ScrollBarThickness = 6
+	scroll.ScrollBarThickness = 5
+	scroll.ScrollBarImageColor3 = Color3.fromRGB(120, 130, 145)
 	scroll.ZIndex = 41
-	scroll.Parent = panel
+	scroll.Parent = clip
+
+	local scrollPad = Instance.new("UIPadding")
+	scrollPad.PaddingTop = UDim.new(0, 2)
+	scrollPad.PaddingBottom = UDim.new(0, 6)
+	scrollPad.PaddingLeft = UDim.new(0, 2)
+	scrollPad.PaddingRight = UDim.new(0, 6)
+	scrollPad.Parent = scroll
 
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 8)
@@ -963,86 +867,141 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 	local sender = createSettingsSender()
 
 	-- 1. Music
-	local setMusicUI: (number, boolean?) -> ()
-	setMusicUI = createSliderCard({
+	local setMusicUI = createSliderCard({
 		Parent = scroll,
 		Order = 1,
-		IconKind = "Music",
 		Title = "Music",
 		Min = 0,
 		Max = 100,
-		Step = 5,
-		HasOnOff = true,
 		FormatValue = function(v: number)
 			return tostring(v) .. "%"
-		end,
-		OnToggleEnabled = function()
-			local s = ensureSettings()
-			local nextVal = not (s.MusicEnabled ~= false)
-			s.MusicEnabled = nextVal
-			local vol = math.clamp(math.floor((tonumber(s.MusicVolume) or 100) + 0.5), 0, 100)
-			setMusicUI(vol, nextVal)
-			ClientAudio.ApplyMusicVolume()
-			sender.QueueScalar("MusicEnabled", nextVal)
 		end,
 		OnPreview = function(v: number)
 			local s = ensureSettings()
 			s.MusicVolume = v
+			s.MusicEnabled = v > 0
 			sender.SetPreviewOverride("MusicVolume", v)
+			sender.SetPreviewOverride("MusicEnabled", v > 0)
 			ClientAudio.ApplyMusicVolume()
 		end,
 		OnCommit = function(v: number)
 			local s = ensureSettings()
 			s.MusicVolume = v
+			s.MusicEnabled = v > 0
 			ClientAudio.ApplyMusicVolume()
 			sender.QueueScalar("MusicVolume", v)
+			sender.QueueScalar("MusicEnabled", v > 0)
 		end,
 	})
 
-	-- 2. Sounds
-	local setSoundsUI: (number, boolean?) -> ()
-	setSoundsUI = createSliderCard({
+	-- 2. SFX
+	local setSoundsUI = createSliderCard({
 		Parent = scroll,
 		Order = 2,
-		IconKind = "Sounds",
-		Title = "Sounds",
+		Title = "SFX",
 		Min = 0,
 		Max = 100,
-		Step = 5,
-		HasOnOff = true,
 		FormatValue = function(v: number)
 			return tostring(v) .. "%"
-		end,
-		OnToggleEnabled = function()
-			local s = ensureSettings()
-			local nextVal = not (s.SoundsEnabled ~= false)
-			s.SoundsEnabled = nextVal
-			local vol = math.clamp(math.floor((tonumber(s.SoundsVolume) or 100) + 0.5), 0, 100)
-			setSoundsUI(vol, nextVal)
-			sender.QueueScalar("SoundsEnabled", nextVal)
 		end,
 		OnPreview = function(v: number)
 			local s = ensureSettings()
 			s.SoundsVolume = v
+			s.SoundsEnabled = v > 0
 			sender.SetPreviewOverride("SoundsVolume", v)
+			sender.SetPreviewOverride("SoundsEnabled", v > 0)
 		end,
 		OnCommit = function(v: number)
 			local s = ensureSettings()
 			s.SoundsVolume = v
+			s.SoundsEnabled = v > 0
 			sender.QueueScalar("SoundsVolume", v)
+			sender.QueueScalar("SoundsEnabled", v > 0)
 		end,
 	})
 
-	-- 3. Walk Speed
-	local setWalkSpeedUI = createSliderCard({
+	-- 3. Other Animals
+	local setOtherAnimalsUI: (boolean) -> ()
+	setOtherAnimalsUI = createToggleCard({
 		Parent = scroll,
 		Order = 3,
-		IconKind = "WalkSpeed",
+		Title = "Other Animals",
+		ActiveLabel = "SHOW",
+		InactiveLabel = "HIDE",
+		OnToggle = function()
+			local isShow = readSetting("OtherAnimals") ~= "Hide"
+			local nextShow = not isShow
+			local mode = if nextShow then "Show" else "Hide"
+			ensureSettings().OtherAnimals = mode
+			setOtherAnimalsUI(nextShow)
+			applyAllPlotsAnimalVisibility(readSetting("YourAnimals"), mode)
+			sender.QueueScalar("OtherAnimals", mode)
+		end,
+	})
+
+	-- 4. Your Animals
+	local setYourAnimalsUI: (boolean) -> ()
+	setYourAnimalsUI = createToggleCard({
+		Parent = scroll,
+		Order = 4,
+		Title = "Your Animals",
+		ActiveLabel = "SHOW",
+		InactiveLabel = "HIDE",
+		OnToggle = function()
+			local isShow = readSetting("YourAnimals") ~= "Hide"
+			local nextShow = not isShow
+			local mode = if nextShow then "Show" else "Hide"
+			ensureSettings().YourAnimals = mode
+			setYourAnimalsUI(nextShow)
+			applyAllPlotsAnimalVisibility(mode, readSetting("OtherAnimals"))
+			sender.QueueScalar("YourAnimals", mode)
+		end,
+	})
+
+	-- 5. Graphics
+	local setGraphicsUI: (boolean) -> ()
+	setGraphicsUI = createToggleCard({
+		Parent = scroll,
+		Order = 5,
+		Title = "Graphics",
+		ActiveLabel = "HIGH",
+		InactiveLabel = "LOW",
+		OnToggle = function()
+			local isHigh = readSetting("Graphics") ~= "Low"
+			local nextHigh = not isHigh
+			local mode = if nextHigh then "High" else "Low"
+			ensureSettings().Graphics = mode
+			setGraphicsUI(nextHigh)
+			applyGraphics(mode)
+			sender.QueueScalar("Graphics", mode)
+		end,
+	})
+
+	-- 6. Cutscenes
+	local setCutscenesUI: (boolean) -> ()
+	setCutscenesUI = createToggleCard({
+		Parent = scroll,
+		Order = 6,
+		Title = "Cutscenes",
+		ActiveLabel = "FULL",
+		InactiveLabel = "SHORT",
+		OnToggle = function()
+			local isFull = readSetting("Cutscenes") ~= "Short"
+			local nextFull = not isFull
+			local mode = if nextFull then "Full" else "Short"
+			ensureSettings().Cutscenes = mode
+			setCutscenesUI(nextFull)
+			sender.QueueScalar("Cutscenes", mode)
+		end,
+	})
+
+	-- 7. Walk Speed
+	local setWalkSpeedUI = createSliderCard({
+		Parent = scroll,
+		Order = 7,
 		Title = "Walk Speed",
 		Min = MIN_WALK_SPEED,
 		Max = MAX_WALK_SPEED,
-		Step = 1,
-		HasOnOff = false,
 		FormatValue = function(v: number)
 			return tostring(v)
 		end,
@@ -1057,81 +1016,6 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 			s.WalkSpeed = v
 			applyWalkSpeed(v)
 			sender.QueueScalar("WalkSpeed", v)
-		end,
-	})
-
-	-- 4. Graphics
-	local setGraphicsUI: (boolean) -> ()
-	setGraphicsUI = createToggleCard({
-		Parent = scroll,
-		Order = 4,
-		IconKind = "Graphics",
-		Title = "Graphics",
-		Subtitle = "Pick LOW if the game lags: no shadows or particles.",
-		LeftLabel = "HIGH",
-		RightLabel = "LOW",
-		OnSelect = function(isHigh: boolean)
-			local mode = if isHigh then "High" else "Low"
-			ensureSettings().Graphics = mode
-			setGraphicsUI(isHigh)
-			applyGraphics(mode)
-			sender.QueueScalar("Graphics", mode)
-		end,
-	})
-
-	-- 5. Other Animals
-	local setOtherAnimalsUI: (boolean) -> ()
-	setOtherAnimalsUI = createToggleCard({
-		Parent = scroll,
-		Order = 5,
-		IconKind = "Leaf",
-		Title = "Other Animals",
-		Subtitle = "Hide other players' animals if the game lags.",
-		LeftLabel = "SHOW",
-		RightLabel = "HIDE",
-		OnSelect = function(isShow: boolean)
-			local mode = if isShow then "Show" else "Hide"
-			ensureSettings().OtherAnimals = mode
-			setOtherAnimalsUI(isShow)
-			applyAllPlotsAnimalVisibility(readSetting("YourAnimals"), mode)
-			sender.QueueScalar("OtherAnimals", mode)
-		end,
-	})
-
-	-- 6. Your Animals
-	local setYourAnimalsUI: (boolean) -> ()
-	setYourAnimalsUI = createToggleCard({
-		Parent = scroll,
-		Order = 6,
-		IconKind = "Leaf",
-		Title = "Your Animals",
-		Subtitle = "Hide the animals in your own plot. They still earn money.",
-		LeftLabel = "SHOW",
-		RightLabel = "HIDE",
-		OnSelect = function(isShow: boolean)
-			local mode = if isShow then "Show" else "Hide"
-			ensureSettings().YourAnimals = mode
-			setYourAnimalsUI(isShow)
-			applyAllPlotsAnimalVisibility(mode, readSetting("OtherAnimals"))
-			sender.QueueScalar("YourAnimals", mode)
-		end,
-	})
-
-	-- 7. Cutscenes
-	local setCutscenesUI: (boolean) -> ()
-	setCutscenesUI = createToggleCard({
-		Parent = scroll,
-		Order = 7,
-		IconKind = "Cutscenes",
-		Title = "Cutscenes",
-		Subtitle = "SHORT: no 1 in X count, your animal shows right away.",
-		LeftLabel = "FULL",
-		RightLabel = "SHORT",
-		OnSelect = function(isFull: boolean)
-			local mode = if isFull then "Full" else "Short"
-			ensureSettings().Cutscenes = mode
-			setCutscenesUI(isFull)
-			sender.QueueScalar("Cutscenes", mode)
 		end,
 	})
 
@@ -1198,13 +1082,13 @@ function SettingsController.Init(rootGui: ScreenGui): () -> ()
 		local cutscenes = if s.Cutscenes == "Short" then "Short" else "Full"
 		local autoSell = if typeof(s.AutoSell) == "table" then s.AutoSell else {}
 
-		setMusicUI(musicVol, musicEnabled)
-		setSoundsUI(soundsVol, soundsEnabled)
-		setWalkSpeedUI(walkSpeed, nil)
-		setGraphicsUI(graphics == "High")
+		setMusicUI(if musicEnabled then musicVol else 0)
+		setSoundsUI(if soundsEnabled then soundsVol else 0)
 		setOtherAnimalsUI(otherAnimals == "Show")
 		setYourAnimalsUI(yourAnimals == "Show")
+		setGraphicsUI(graphics == "High")
 		setCutscenesUI(cutscenes == "Full")
+		setWalkSpeedUI(walkSpeed)
 		setAutoSellUI(autoSell)
 
 		ClientAudio.ApplyMusicVolume()

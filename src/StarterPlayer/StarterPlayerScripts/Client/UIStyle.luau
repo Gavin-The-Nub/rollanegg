@@ -300,6 +300,8 @@ function UIStyle.GlossButton(props: {
 	Stroke: number?,
 	TextStroke: number?,
 	ZIndex: number?,
+	PadX: number?,
+	PadY: number?,
 }): TextButton
 	local btn = Instance.new("TextButton")
 	btn.Size = props.Size
@@ -322,6 +324,17 @@ function UIStyle.GlossButton(props: {
 	ts.Thickness = props.TextStroke or 2.5
 	ts.Color = UIStyle.Colors.StrokeDark
 	ts.Parent = btn
+
+	if (props.PadX and props.PadX > 0) or (props.PadY and props.PadY > 0) then
+		local padX = props.PadX or 0
+		local padY = props.PadY or 0
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, padX)
+		pad.PaddingRight = UDim.new(0, padX)
+		pad.PaddingTop = UDim.new(0, padY)
+		pad.PaddingBottom = UDim.new(0, padY)
+		pad.Parent = btn
+	end
 
 	UIStyle.AddBounce(btn)
 	return btn
