@@ -250,7 +250,7 @@ local function formatDailyLabel(cfg: any, cashAmount: number?): string
 	return cfg.Label
 end
 
-function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui?)
+function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui?, openSettingsFn: (() -> ())?)
 	local claimTopbar = optionalTopbarGui
 	if not claimTopbar then
 		claimTopbar = Instance.new("ScreenGui")
@@ -274,25 +274,27 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	end)
 
 	-- =========================================================================
-	-- 1. TOPBAR CLAIM! PILL BUTTON + ACTIVE BOOST STRIP
+	-- 1. TOPBAR CLAIM! PILL BUTTON + SETTINGS GEAR + ACTIVE BOOST STRIP
 	-- =========================================================================
-	local claimBtn = UIStyle.GlossButton({
-		Parent = rewardsHudRoot,
-		Text = "",
-		Size = UDim2.fromOffset(132, 44),
-		Position = UDim2.fromOffset(172, 10),
-		TopColor = UIStyle.Colors.GreenA,
-		BottomColor = UIStyle.Colors.GreenB,
-		Corner = 14,
-		Stroke = 3.5,
-		ZIndex = 12,
-	})
+	local claimBtn = Instance.new("TextButton")
 	claimBtn.Name = "ClaimHudButton"
+	claimBtn.Text = ""
+	claimBtn.AutoButtonColor = false
+	claimBtn.Size = UDim2.fromOffset(122, 44)
+	claimBtn.Position = UDim2.fromOffset(172, 12)
+	claimBtn.BackgroundColor3 = Color3.fromRGB(18, 19, 22)
+	claimBtn.BackgroundTransparency = 0.14
+	claimBtn.BorderSizePixel = 0
+	claimBtn.ZIndex = 12
+	claimBtn.Parent = rewardsHudRoot
+	UIStyle.Corner(claimBtn, 0, 0.5)
+	UIStyle.Stroke(claimBtn, 1.5, Color3.fromRGB(255, 255, 255), 0.88)
+	UIStyle.AddBounce(claimBtn, 1.06, 0.94)
 
 	local giftIcon = Instance.new("ImageLabel")
 	giftIcon.Name = "GiftIcon"
-	giftIcon.Size = UDim2.fromOffset(30, 30)
-	giftIcon.Position = UDim2.fromOffset(9, 8)
+	giftIcon.Size = UDim2.fromOffset(26, 26)
+	giftIcon.Position = UDim2.fromOffset(12, 9)
 	giftIcon.BackgroundTransparency = 1
 	giftIcon.Image = IconImages.Gift
 	giftIcon.ScaleType = Enum.ScaleType.Fit
@@ -302,25 +304,24 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 	UIStyle.Text({
 		Parent = claimBtn,
 		Text = "CLAIM!",
-		Size = UDim2.new(1, -48, 0.78, 0),
-		Position = UDim2.fromOffset(43, 5),
+		Size = UDim2.new(1, -56, 0.72, 0),
+		Position = UDim2.fromOffset(44, 6),
 		AlignX = Enum.TextXAlignment.Left,
-		StrokeThickness = 2.8,
+		StrokeThickness = 2.2,
 		ZIndex = 13,
 	})
 
 	local claimBadge = Instance.new("Frame")
 	claimBadge.Name = "ClaimBadge"
 	claimBadge.Size = UDim2.fromOffset(24, 24)
-	claimBadge.Position = UDim2.new(1, 4, 0, -6)
+	claimBadge.Position = UDim2.new(1, 6, 0, -4)
 	claimBadge.AnchorPoint = Vector2.new(1, 0)
-	claimBadge.BackgroundColor3 = Color3.new(1, 1, 1)
+	claimBadge.BackgroundColor3 = Color3.fromRGB(242, 248, 242)
 	claimBadge.Visible = false
 	claimBadge.ZIndex = 15
 	claimBadge.Parent = claimBtn
 	UIStyle.Corner(claimBadge, 0, 0.5)
-	UIStyle.Stroke(claimBadge, 2.5, UIStyle.Colors.StrokeDark)
-	UIStyle.Gradient(claimBadge, UIStyle.Colors.RedA, UIStyle.Colors.RedB, 90)
+	UIStyle.Stroke(claimBadge, 2, UIStyle.Colors.StrokeDark)
 
 	local claimBadgeLbl = UIStyle.Text({
 		Parent = claimBadge,
@@ -328,14 +329,48 @@ function RewardsController.Init(rootGui: ScreenGui, optionalTopbarGui: ScreenGui
 		Size = UDim2.fromScale(0.84, 0.84),
 		Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		StrokeThickness = 2,
+		Color = Color3.fromRGB(18, 22, 26),
+		StrokeThickness = 0,
 		ZIndex = 16,
 	})
+
+	local settingsBtn = Instance.new("TextButton")
+	settingsBtn.Name = "SettingsHudButton"
+	settingsBtn.Text = ""
+	settingsBtn.AutoButtonColor = false
+	settingsBtn.Size = UDim2.fromOffset(44, 44)
+	settingsBtn.Position = UDim2.fromOffset(302, 12)
+	settingsBtn.BackgroundColor3 = Color3.fromRGB(18, 19, 22)
+	settingsBtn.BackgroundTransparency = 0.14
+	settingsBtn.BorderSizePixel = 0
+	settingsBtn.ZIndex = 12
+	settingsBtn.Parent = rewardsHudRoot
+	UIStyle.Corner(settingsBtn, 0, 0.5)
+	UIStyle.Stroke(settingsBtn, 1.5, Color3.fromRGB(255, 255, 255), 0.88)
+	UIStyle.AddBounce(settingsBtn, 1.08, 0.92)
+
+	local settingsIcon = Instance.new("ImageLabel")
+	settingsIcon.Name = "SettingsIcon"
+	settingsIcon.Size = UDim2.fromOffset(26, 26)
+	settingsIcon.Position = UDim2.fromScale(0.5, 0.5)
+	settingsIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	settingsIcon.BackgroundTransparency = 1
+	settingsIcon.Image = IconImages.Settings
+	settingsIcon.ImageColor3 = Color3.new(1, 1, 1)
+	settingsIcon.ScaleType = Enum.ScaleType.Fit
+	settingsIcon.ZIndex = 13
+	settingsIcon.Parent = settingsBtn
+
+	settingsBtn.MouseButton1Click:Connect(function()
+		if openSettingsFn then
+			openSettingsFn()
+		end
+	end)
 
 	local boostStrip = Instance.new("Frame")
 	boostStrip.Name = "ActiveBoostStrip"
 	boostStrip.Size = UDim2.fromOffset(720, 26)
-	boostStrip.Position = UDim2.fromOffset(316, 19)
+	boostStrip.Position = UDim2.fromOffset(356, 22)
 	boostStrip.BackgroundTransparency = 1
 	boostStrip.Parent = rewardsHudRoot
 

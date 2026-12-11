@@ -312,11 +312,11 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		TweenService:Create(gearBtn, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Rotation = 0 }):Play()
 	end)
 
-	-- Compact Settings + Roll Power Slider popover toggled by the gear cog
+	-- Compact Roll Power Slider + Preset popover toggled by the gear cog
 	local settingsPopup = Instance.new("Frame")
 	settingsPopup.Name = "SettingsPopover"
-	settingsPopup.Size = UDim2.fromOffset(252, 196)
-	settingsPopup.Position = UDim2.fromOffset(0, -204)
+	settingsPopup.Size = UDim2.fromOffset(252, 168)
+	settingsPopup.Position = UDim2.fromOffset(0, -176)
 	settingsPopup.BackgroundColor3 = Color3.new(1, 1, 1)
 	settingsPopup.Visible = false
 	settingsPopup.ZIndex = 30
@@ -402,6 +402,70 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		ZIndex = 31,
 	})
 
+	local PRESET_ACTIVE_SEQ = ColorSequence.new(UIStyle.Colors.BlueA, UIStyle.Colors.BlueB)
+	local PRESET_INACTIVE_SEQ = ColorSequence.new(Color3.fromRGB(48, 52, 64), Color3.fromRGB(32, 36, 46))
+
+	local presetRow = Instance.new("Frame")
+	presetRow.Name = "PresetRow"
+	presetRow.Position = UDim2.fromOffset(10, 126)
+	presetRow.Size = UDim2.new(1, -20, 0, 30)
+	presetRow.BackgroundTransparency = 1
+	presetRow.ZIndex = 31
+	presetRow.Parent = settingsPopup
+
+	local presetLayout = Instance.new("UIListLayout")
+	presetLayout.FillDirection = Enum.FillDirection.Horizontal
+	presetLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	presetLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	presetLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	presetLayout.Padding = UDim.new(0, 6)
+	presetLayout.Parent = presetRow
+
+	type PresetEntry = {
+		frac: number,
+		grad: UIGradient,
+	}
+	local presetEntries: { PresetEntry } = {}
+
+	local function updatePresetHighlight(lvl: number, chosenPower: number?, effPower: number)
+		local maxP = LevelConfig.ThrowPowerForLevel(lvl)
+		local minP = math.min(LevelConfig.MinThrowPower, maxP)
+		local isMax = (not chosenPower or chosenPower <= 0 or effPower >= maxP)
+		local activeFrac: number? = if isMax then 1.0 else nil
+		if not isMax then
+			local bestDist = math.huge
+			for _, p in ipairs(presetEntries) do
+				if p.frac < 1 then
+					local target = math.floor(minP + p.frac * (maxP - minP) + 0.5)
+					local dist = math.abs(effPower - target)
+					if dist <= 1 and dist < bestDist then
+						bestDist = dist
+						activeFrac = p.frac
+					end
+				end
+			end
+		end
+		for _, p in ipairs(presetEntries) do
+			p.grad.Color = if activeFrac ~= nil and p.frac == activeFrac then PRESET_ACTIVE_SEQ else PRESET_INACTIVE_SEQ
+		end
+	end
+
+	local function applyThrowPowerVisuals(lvl: number, chosenPower: number?)
+		local maxP = LevelConfig.ThrowPowerForLevel(lvl)
+		local minP = math.min(LevelConfig.MinThrowPower, maxP)
+		local eff = LevelConfig.EffectiveThrowPower(lvl, chosenPower)
+		local fillFrac = if maxP > minP then math.clamp((eff - minP) / (maxP - minP), 0, 1) else 1
+		sliderFill.Size = UDim2.fromScale(fillFrac, 1)
+		if not chosenPower or chosenPower <= 0 or eff >= maxP then
+			sliderHeaderLbl.Text = ("Roll Power: %s (MAX)"):format(NumberFormat.Format(maxP))
+		else
+			sliderHeaderLbl.Text = ("Roll Power: %s / %s"):format(NumberFormat.Format(eff), NumberFormat.Format(maxP))
+		end
+		local zone = SlopeMath.GetZoneAtDistance(SlopeMath.ComputeTargetDistance(eff, 0.9, 0))
+		sliderTargetLbl.Text = "Lands in: " .. zone.Name
+		updatePresetHighlight(lvl, chosenPower, eff)
+	end
+
 	local sliderDragging = false
 	local function applySliderX(screenX: number, commitToServer: boolean)
 		local lvl = ClientState.Data.Level or 1
@@ -409,16 +473,7 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		local minP = math.min(LevelConfig.MinThrowPower, maxP)
 		local rel = math.clamp((screenX - sliderTrack.AbsolutePosition.X) / math.max(1, sliderTrack.AbsoluteSize.X), 0, 1)
 		local chosenPower = if rel >= 0.96 then 0 else math.floor(minP + rel * (maxP - minP) + 0.5)
-		local eff = LevelConfig.EffectiveThrowPower(lvl, chosenPower)
-		local fillFrac = if maxP > minP then math.clamp((eff - minP) / (maxP - minP), 0, 1) else 1
-		sliderFill.Size = UDim2.fromScale(fillFrac, 1)
-		if chosenPower == 0 then
-			sliderHeaderLbl.Text = ("Roll Power: %s (MAX)"):format(NumberFormat.Format(maxP))
-		else
-			sliderHeaderLbl.Text = ("Roll Power: %s / %s"):format(NumberFormat.Format(eff), NumberFormat.Format(maxP))
-		end
-		local zone = SlopeMath.GetZoneAtDistance(SlopeMath.ComputeTargetDistance(eff, 0.9, 0))
-		sliderTargetLbl.Text = "Lands in: " .. zone.Name
+		applyThrowPowerVisuals(lvl, chosenPower)
 		if commitToServer then
 			task.spawn(function()
 				SetThrowPowerRF:InvokeServer(chosenPower)
@@ -444,38 +499,39 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		end
 	end)
 
-	local popPlotLbl = UIStyle.Text({
-		Parent = settingsPopup,
-		Text = "Plot Income: $0/s",
-		Size = UDim2.new(1, -20, 0, 20),
-		Position = UDim2.fromOffset(10, 126),
-		Color = UIStyle.Colors.MoneyText,
-		AlignX = Enum.TextXAlignment.Left,
-		StrokeThickness = 2,
-		ZIndex = 31,
-	})
-
-	local musicMuted = false
-	local muteBtn = UIStyle.GlossButton({
-		Parent = settingsPopup,
-		Text = "MUSIC: ON",
-		Size = UDim2.new(1, -20, 0, 34),
-		Position = UDim2.fromOffset(10, 152),
-		TopColor = UIStyle.Colors.BlueA,
-		BottomColor = UIStyle.Colors.BlueB,
-		Corner = 9,
-		Stroke = 2.5,
-		ZIndex = 31,
-	})
-	muteBtn.MouseButton1Click:Connect(function()
-		musicMuted = not musicMuted
-		muteBtn.Text = if musicMuted then "MUSIC: OFF" else "MUSIC: ON"
-		local musicFolder = ReplicatedStorage:FindFirstChild("Music")
-		local bgm = if musicFolder then musicFolder:FindFirstChild("Music") else nil
-		if bgm and bgm:IsA("Sound") then
-			bgm.Volume = if musicMuted then 0 else 0.22
-		end
-	end)
+	local PRESET_SPECS = {
+		{ label = "25%", frac = 0.25 },
+		{ label = "50%", frac = 0.50 },
+		{ label = "75%", frac = 0.75 },
+		{ label = "100%", frac = 1.00 },
+	}
+	for idx, spec in ipairs(PRESET_SPECS) do
+		local pBtn = UIStyle.GlossButton({
+			Parent = presetRow,
+			Text = spec.label,
+			Size = UDim2.fromOffset(53, 30),
+			TopColor = Color3.fromRGB(48, 52, 64),
+			BottomColor = Color3.fromRGB(32, 36, 46),
+			Corner = 8,
+			Stroke = 2,
+			TextStroke = 1.8,
+			ZIndex = 31,
+		})
+		pBtn.Name = "Preset_" .. spec.label
+		pBtn.LayoutOrder = idx
+		local pGrad = pBtn:FindFirstChildOfClass("UIGradient") :: UIGradient
+		table.insert(presetEntries, { frac = spec.frac, grad = pGrad })
+		pBtn.MouseButton1Click:Connect(function()
+			local lvl = ClientState.Data.Level or 1
+			local maxP = LevelConfig.ThrowPowerForLevel(lvl)
+			local minP = math.min(LevelConfig.MinThrowPower, maxP)
+			local chosenPower = if spec.frac >= 1 then 0 else math.floor(minP + spec.frac * (maxP - minP) + 0.5)
+			applyThrowPowerVisuals(lvl, chosenPower)
+			task.spawn(function()
+				SetThrowPowerRF:InvokeServer(chosenPower)
+			end)
+		end)
+	end
 
 	gearBtn.Activated:Connect(function()
 		gearBtn.Rotation = 0
@@ -650,30 +706,14 @@ function HUDController.Init(rootGui: ScreenGui, openShopFn: (string?) -> (), ope
 		popLevelLbl.Text = ("Lv.%d  •  %s"):format(lvl, zone.Name)
 
 		if not sliderDragging then
-			local fillFrac = if maxPower > minPower then math.clamp((effPower - minPower) / (maxPower - minPower), 0, 1) else 1
-			sliderFill.Size = UDim2.fromScale(fillFrac, 1)
-			if not data.ThrowPower or data.ThrowPower <= 0 or effPower >= maxPower then
-				sliderHeaderLbl.Text = ("Roll Power: %s (MAX)"):format(NumberFormat.Format(maxPower))
-			else
-				sliderHeaderLbl.Text = ("Roll Power: %s / %s"):format(NumberFormat.Format(effPower), NumberFormat.Format(maxPower))
-			end
-			sliderTargetLbl.Text = "Lands in: " .. zone.Name
+			applyThrowPowerVisuals(lvl, data.ThrowPower)
 		end
 
 		local needed = LevelConfig.XpForLevel(lvl)
 		local xp = data.Xp or 0
 		xpFill.Size = UDim2.fromScale(math.clamp(xp / math.max(1, needed), 0, 1), 1)
 		xpText.Text = ("%s / %s XP"):format(NumberFormat.Format(xp), NumberFormat.Format(needed))
-		local perSec = 0
-		for _, uid in pairs(data.PlacedPets or {}) do
-			local pet = if data.PetInventory then data.PetInventory[uid] else nil
-			if pet then
-				perSec += pet.finalIncome or 0
-			end
-		end
-		local cashMult = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, ClientState.GetServerNow())
-		local effectivePerSec = math.floor(perSec * cashMult + 0.5)
-		popPlotLbl.Text = "Plot Income: $" .. NumberFormat.Format(effectivePerSec) .. "/s"
+		local _ = Boosts.GetPlayerCashMultiplier(Players.LocalPlayer, data, ClientState.GetServerNow())
 
 		-- Shop badge when player can afford an unowned Trail
 		local ownedTrails = data.OwnedTrails or {}
