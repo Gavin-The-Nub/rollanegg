@@ -277,7 +277,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	}
 end
 
-function RollService.ResolveClash(player: Player, rollId: any, tapCount: any)
+function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 	if not player or not playerData then
 		return { ok = false, error = "Invalid player" }
 	end
@@ -293,8 +293,7 @@ function RollService.ResolveClash(player: Player, rollId: any, tapCount: any)
 	if not g then
 		return { ok = false, error = "Unknown guardian" }
 	end
-	local taps = if typeof(tapCount) == "number" then tapCount else 0
-	local res = GuardianClashMath.EvaluateClash(pc.playerPower, g.RequiredPower, taps, g.ClashDuration, pc.clashMult)
+	local res = GuardianClashMath.SimulateTurnBattle(pc.playerPower, g.RequiredPower, pc.clashMult, turns)
 	if not res.won then
 		entry.pendingClash = nil
 		local pet = finalizeRoll(player, rollId)

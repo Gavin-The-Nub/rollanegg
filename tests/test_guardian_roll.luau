@@ -90,25 +90,40 @@ RollService.Init(mockPlayerData, GuardianService)
 
 -- 1. First roll into Forest gate triggers clash with firstEncounter = true
 local forestReq = GuardiansConfig.ByAreaKey.Forest.RequiredPower
-local startRes = RollService.StartRoll(player, 1, forestReq * 0.95) -- slightly underpowered -> needs taps!
+local startRes = RollService.StartRoll(player, 1, forestReq * 0.95) -- underpowered (95% of req; reaches gate >= 173 studs even with -2% variance) -> needs strong timing!
 assert(startRes.ok == true, "StartRoll should succeed")
 assert(startRes.clash ~= nil, "Expected clash at Forest gate")
 assert(startRes.clash.areaKey == "Forest", "Expected Forest clash")
 assert(startRes.clash.firstEncounter == true, "Expected firstEncounter = true")
 
--- 2. Losing the clash (0 taps) hatches a Forest pet and does not mark Forest beaten
-local loseRes = RollService.ResolveClash(player, startRes.rollId, 0)
-assert(loseRes.ok == true and loseRes.won == false, "0 taps at 90% power should lose")
+-- 2. Losing the clash (sloppy turns) hatches a Forest pet and does not mark Forest beaten
+local loseTurns = {
+	{ bar = 0.2, bonus = "none" },
+	{ bar = 0.2, bonus = "none" },
+	{ bar = 0.2, bonus = "none" },
+}
+local loseRes = RollService.ResolveClash(player, startRes.rollId, loseTurns)
+assert(loseRes.ok == true and loseRes.won == false, "Sloppy turns at 95% power should lose")
 assert(profile.BeatenGuardians.Forest ~= true, "Forest should still be unbeaten")
 assert(loseRes.pet ~= nil and loseRes.pet.area == "Forest", "Should hatch a Forest pet on loss")
 
--- 3. Second roll has firstEncounter = false, and clutching with 25 taps wins!
+-- 3. Malformed payload is rejected safely
+local startResBad = RollService.StartRoll(player, 1, forestReq * 1.2)
+assert(startResBad.ok == true and startResBad.clash ~= nil, "Expected clash on rematch")
+assert(startResBad.clash.firstEncounter == false, "Expected firstEncounter = false on rematch")
+local badRes = RollService.ResolveClash(player, startResBad.rollId, 25)
+assert(badRes.ok == true and badRes.won == false, "Non-table legacy payload should be rejected with won=false")
+
+-- 4. Clutching with green bar + perfect bonus rings bridges power gap and wins!
 local startRes2 = RollService.StartRoll(player, 1, forestReq * 0.95)
 assert(startRes2.ok == true and startRes2.clash ~= nil, "Expected clash on rematch")
-assert(startRes2.clash.firstEncounter == false, "Expected firstEncounter = false on rematch")
-
-local winRes = RollService.ResolveClash(player, startRes2.rollId, 25)
-assert(winRes.ok == true and winRes.won == true, "25 taps at 90% power should win")
+local winTurns = {
+	{ bar = 0.95, bonus = "perfect" },
+	{ bar = 0.92, bonus = "perfect" },
+	{ bar = 0.94, bonus = "perfect" },
+}
+local winRes = RollService.ResolveClash(player, startRes2.rollId, winTurns)
+assert(winRes.ok == true and winRes.won == true, "Perfect turns at 95% power should bridge gap and win")
 assert(profile.BeatenGuardians.Forest == true, "Forest should now be marked beaten")
 assert(winRes.newlyDefeated == true, "First Forest win should return newlyDefeated = true")
 assert(winRes.autoEquipped == true, "First Forest win with empty slots should return autoEquipped = true")
