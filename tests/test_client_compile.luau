@@ -16,6 +16,7 @@ local CLIENT_FILES = {
 	"TrainingController.luau",
 	"RollVFX.luau",
 	"BossRigAnimator.luau",
+	"BossFightSFX.luau",
 	"GuardianClashUI.luau",
 	"BattleArenaStage.luau",
 	"GuardianFightDirector.luau",
@@ -26,6 +27,9 @@ local CLIENT_FILES = {
 	"SellController.luau",
 	"RewardsController.luau",
 	"SettingsController.luau",
+	"SurfBuddyController.luau",
+	"SafeZoneBuddyController.luau",
+	"BossDevTester.luau",
 	"ClientMain.client.luau",
 }
 
@@ -672,5 +676,81 @@ for _ = 1, 200 do
 	Runner.assertTrue(moved, "Walking pet moves each step until arrival")
 end
 Runner.assertTrue(arrived, "Walking pet reaches its plot target cleanly")
+
+-- 11. Unit-test BossFightSFX layered cues & Cancel()
+local playedSfx: { { name: string, vol: number?, pitch: number? } } = {}
+local scheduledFns: { () -> () } = {}
+local mockAudioForBoss = {
+	PlaySound = function(name: string, vol: number?, pitch: number?)
+		table.insert(playedSfx, { name = name, vol = vol, pitch = pitch })
+	end,
+}
+local BossFightSFX = Runner.loadLuau(CLIENT_DIR .. "/BossFightSFX.luau", {
+	task = {
+		delay = function(_sec: number, fn: () -> ())
+			table.insert(scheduledFns, fn)
+		end,
+	},
+	script = {
+		Parent = {
+			WaitForChild = function(_, name: string)
+				if name == "ClientAudio" then
+					return { _mod = mockAudioForBoss }
+				end
+				return nil
+			end,
+		},
+	},
+	require = function(target: any)
+		if typeof(target) == "table" and target._mod ~= nil then
+			return target._mod
+		end
+		error("Unexpected require: " .. tostring(target))
+	end,
+})
+
+local sfx = BossFightSFX.Create()
+sfx:PlayKoImpact()
+Runner.assertTrue(#playedSfx >= 2, "PlayKoImpact plays layered sounds")
+
+local beforeFanfare = #playedSfx
+local beforeScheduled = #scheduledFns
+sfx:PlayPetUnlockFanfare()
+Runner.assertTrue(#playedSfx > beforeFanfare, "PlayPetUnlockFanfare plays immediate chord")
+Runner.assertTrue(#scheduledFns > beforeScheduled, "PlayPetUnlockFanfare schedules ascending chimes")
+
+-- Cancelling must suppress all queued delayed chimes
+local countBeforeCancel = #playedSfx
+sfx:Cancel()
+for _, fn in ipairs(scheduledFns) do
+	fn()
+end
+Runner.assertEq(#playedSfx, countBeforeCancel, "Cancel() suppresses all scheduled delayed chimes")
+
+-- Exercise all remaining BossFightSFX cues, verify uncancelled delays fire, and validate SoundsConfig names
+table.clear(playedSfx)
+table.clear(scheduledFns)
+local sfx2 = BossFightSFX.Create()
+sfx2:PlayUiLock(0.5)
+sfx2:PlayUiLock(0.95)
+sfx2:PlayUiHitBonus("perfect")
+sfx2:PlayUiHitBonus("great")
+sfx2:PlayUiHitBonus("good")
+sfx2:PlayStaggerTick(2)
+sfx2:PlaySpiralRiser()
+sfx2:PlaySupernovaShatter()
+sfx2:PlayOrbBounce(2)
+sfx2:PlayPetHatchBurst()
+sfx2:PlayGateClearedFanfare()
+sfx2:PlayFireworkPop()
+local immediateCount = #playedSfx
+Runner.assertTrue(#scheduledFns > 0, "Delayed cues scheduled for uncancelled session")
+for _, fn in ipairs(scheduledFns) do
+	fn()
+end
+Runner.assertEq(#playedSfx, immediateCount + #scheduledFns, "Uncancelled delayed cues fire when scheduled timers run")
+for _, entry in ipairs(playedSfx) do
+	Runner.assertTrue(mockSoundsConfig.Get(entry.name) ~= nil, "BossFightSFX sound exists in SoundsConfig: " .. entry.name)
+end
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")
