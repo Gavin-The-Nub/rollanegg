@@ -1,0 +1,190 @@
+--!strict
+-- Pure math helpers for the Guardian Boss Fight cinematic:
+--   * phase timeline (Approach -> Reveal -> FaceOff -> Clash -> Resolve)
+--   * playback time-scale (deceleration into gate + hit-stop)
+--   * tap punch impulse (capped shake, FOV punch, shockwave radius, combo flash)
+--   * tug-of-war needle fraction
+--   * lose swat knockback arc & win boss stagger/dissolve
+-- Nothing here touches Instances so it can be unit tested headless.
+
+local GuardianFightMath = {}
+
+-- Tuning constants ------------------------------------------------------------
+GuardianFightMath.APPROACH_DURATION = 0.6
+GuardianFightMath.REVEAL_DURATION = 1.6
+GuardianFightMath.FACEOFF_DURATION = 0.8
+GuardianFightMath.RESOLVE_DURATION = 1.8
+GuardianFightMath.HITSTOP_DURATION = 0.12
+GuardianFightMath.GUARDIAN_TARGET_HEIGHT = 20
+
+GuardianFightMath.MAX_TAP_SHAKE = 0.85
+GuardianFightMath.MAX_TAP_FOV_PUNCH = 5.0
+GuardianFightMath.MAX_TAP_SHOCKWAVE = 16.0
+
+local function smoothstep(a: number): number
+	a = math.clamp(a, 0, 1)
+	return a * a * (3 - 2 * a)
+end
+
+export type FightPhase = {
+	name: string,
+	start: number,
+	duration: number,
+}
+
+-- Ordered phase timeline for a Guardian fight.
+-- Rematches omit the Reveal phase.
+function GuardianFightMath.Phases(firstEncounter: boolean, clashDuration: number): { FightPhase }
+	local cd = math.max(2.5, clashDuration)
+	local list: { FightPhase } = {}
+	local t = 0
+
+	local function push(name: string, dur: number)
+		table.insert(list, { name = name, start = t, duration = dur })
+		t += dur
+	end
+
+	push("Approach", GuardianFightMath.APPROACH_DURATION)
+	if firstEncounter then
+		push("Reveal", GuardianFightMath.REVEAL_DURATION)
+	end
+	push("FaceOff", GuardianFightMath.FACEOFF_DURATION)
+	push("Clash", cd)
+	push("Resolve", GuardianFightMath.RESOLVE_DURATION)
+
+	return list
+end
+
+-- Surf/action playback time-scale multiplier for a phase at alpha in [0, 1].
+function GuardianFightMath.TimeScale(phaseName: string, alpha: number): number
+	local a = math.clamp(alpha, 0, 1)
+	if phaseName == "Approach" then
+		return 1.0 - 0.8 * smoothstep(a)
+	elseif phaseName == "HitStop" then
+		return 0.05
+	end
+	return 1.0
+end
+
+export type TapPunchResult = {
+	shake: number,
+	fovPunch: number,
+	shockwaveRadius: number,
+	comboFlash: boolean,
+}
+
+-- Per-tap camera & VFX punch, hard-capped so autoclickers cannot blind the camera.
+function GuardianFightMath.TapPunch(tapIndex: number, ratio: number): TapPunchResult
+	local comboFlash = tapIndex > 0 and (tapIndex % 5 == 0)
+	local r = math.clamp(ratio, 0.3, 1.8)
+	local comboMult = if comboFlash then 1.35 else 1.0
+	local shake = math.min(GuardianFightMath.MAX_TAP_SHAKE, (0.28 + 0.22 * r) * comboMult)
+	local fovPunch = math.min(GuardianFightMath.MAX_TAP_FOV_PUNCH, (1.6 + 1.1 * r) * comboMult)
+	local shockwaveRadius = math.min(GuardianFightMath.MAX_TAP_SHOCKWAVE, (7.0 + 3.5 * r) * comboMult)
+	return {
+		shake = shake,
+		fovPunch = fovPunch,
+		shockwaveRadius = shockwaveRadius,
+		comboFlash = comboFlash,
+	}
+end
+
+-- Maps server clash power ratio to clamped [0.06, 0.94] needle fraction.
+function GuardianFightMath.NeedleFraction(finalRatio: number): number
+	return math.clamp(0.5 + (finalRatio - 1) * 1.4, 0.06, 0.94)
+end
+
+-- Lose swat knockback arc (+Z is uphill/backward from the boss).
+-- Returns (offset: Vector3, spinRadians: number).
+function GuardianFightMath.Knockback(alpha: number, distance: number, height: number): (Vector3, number)
+	local a = math.clamp(alpha, 0, 1)
+	local dist = math.max(0, distance)
+	local h = math.max(0, height)
+	local y = 4 * a * (1 - a) * h
+	local z = smoothstep(a) * dist
+	local spin = a * math.pi * 4.5
+	return Vector3.new(0, y, z), spin
+end
+
+export type BossStaggerSample = {
+	pushBack: number,
+	scale: number,
+	dissolve: number,
+}
+
+-- Win boss stagger/dissolve curve across alpha in [0, 1].
+function GuardianFightMath.BossStagger(alpha: number): BossStaggerSample
+	local a = math.clamp(alpha, 0, 1)
+	local e = smoothstep(a)
+	return {
+		pushBack = 6.0 * e,
+		scale = 1.0 - 0.85 * e,
+		dissolve = e,
+	}
+end
+
+GuardianFightMath.INTRO_FIRST_DURATION = 2.0
+GuardianFightMath.INTRO_REMATCH_DURATION = 1.1
+GuardianFightMath.ATTACK_POSE_DURATION = 0.22
+GuardianFightMath.BOSS_ATTACK_INTERVAL = 0.85
+GuardianFightMath.BOSS_ATTACK_WINDOW = 0.42
+
+function GuardianFightMath.IntroDuration(firstEncounter: boolean): number
+	return if firstEncounter then GuardianFightMath.INTRO_FIRST_DURATION else GuardianFightMath.INTRO_REMATCH_DURATION
+end
+
+export type BeamGeometry = {
+	corePos: Vector3,
+	playerMid: Vector3,
+	playerLen: number,
+	bossMid: Vector3,
+	bossLen: number,
+}
+
+function GuardianFightMath.ClashBeamGeometry(playerOrigin: Vector3, bossOrigin: Vector3, fraction: number): BeamGeometry
+	local f = math.clamp(fraction, 0.06, 0.94)
+	local corePos = Vector3.new(
+		playerOrigin.X + (bossOrigin.X - playerOrigin.X) * f,
+		playerOrigin.Y + (bossOrigin.Y - playerOrigin.Y) * f,
+		playerOrigin.Z + (bossOrigin.Z - playerOrigin.Z) * f
+	)
+	local dxP, dyP, dzP = corePos.X - playerOrigin.X, corePos.Y - playerOrigin.Y, corePos.Z - playerOrigin.Z
+	local playerLen = math.max(0.2, math.sqrt(dxP * dxP + dyP * dyP + dzP * dzP))
+	local dxB, dyB, dzB = bossOrigin.X - corePos.X, bossOrigin.Y - corePos.Y, bossOrigin.Z - corePos.Z
+	local bossLen = math.max(0.2, math.sqrt(dxB * dxB + dyB * dyB + dzB * dzB))
+	return {
+		corePos = corePos,
+		playerMid = Vector3.new((playerOrigin.X + corePos.X) * 0.5, (playerOrigin.Y + corePos.Y) * 0.5, (playerOrigin.Z + corePos.Z) * 0.5),
+		playerLen = playerLen,
+		bossMid = Vector3.new((corePos.X + bossOrigin.X) * 0.5, (corePos.Y + bossOrigin.Y) * 0.5, (corePos.Z + bossOrigin.Z) * 0.5),
+		bossLen = bossLen,
+	}
+end
+
+function GuardianFightMath.PlayerAttackPose(tapIndex: number, timeSinceTap: number): { side: number, weight: number }
+	local side = if tapIndex % 2 == 1 then 1 else -1
+	if timeSinceTap < 0 or timeSinceTap >= GuardianFightMath.ATTACK_POSE_DURATION then
+		return { side = side, weight = 0 }
+	end
+	local u = timeSinceTap / GuardianFightMath.ATTACK_POSE_DURATION
+	local weight = math.sin(u * math.pi)
+	return { side = side, weight = weight }
+end
+
+function GuardianFightMath.BossAttackPulse(elapsed: number, interval: number?): { active: boolean, alpha: number, blastProgress: number }
+	local step = math.max(0.3, interval or GuardianFightMath.BOSS_ATTACK_INTERVAL)
+	local phase = elapsed % step
+	local window = GuardianFightMath.BOSS_ATTACK_WINDOW
+	if elapsed < step * 0.45 then
+		return { active = false, alpha = 0, blastProgress = 0 }
+	end
+	local distFromEnd = step - phase
+	if phase < window * 0.5 or distFromEnd <= window * 0.5 then
+		local t = if distFromEnd <= window * 0.5 then (window * 0.5 - distFromEnd) else (window * 0.5 + phase)
+		local a = math.clamp(t / window, 0, 1)
+		return { active = true, alpha = a, blastProgress = smoothstep(a) }
+	end
+	return { active = false, alpha = 0, blastProgress = 0 }
+end
+
+return GuardianFightMath
