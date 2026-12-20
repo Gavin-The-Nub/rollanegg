@@ -110,7 +110,10 @@ function GuardianClashMath.ComputeBattleStats(
 end
 
 function GuardianClashMath.BarMultiplier(barPos: number): number
-	local p = math.clamp(barPos or 0, 0, 1)
+	if typeof(barPos) ~= "number" or barPos ~= barPos then
+		return 0.45
+	end
+	local p = math.clamp(barPos, 0, 1)
 	if p >= 0.85 then
 		return 1.0
 	end
@@ -159,7 +162,7 @@ function GuardianClashMath.SimulateTurnBattle(
 			break
 		end
 		turnsPlayed += 1
-		local barPos = if typeof(entry.bar) == "number" then math.clamp(entry.bar, 0, 1) else 0
+		local barPos = if typeof(entry.bar) == "number" and entry.bar == entry.bar then math.clamp(entry.bar, 0, 1) else 0
 		local bonus = if typeof(entry.bonus) == "string" then entry.bonus else "none"
 		local dmg = GuardianClashMath.ComputeTurnDamage(stats.baseAttack, barPos, bonus)
 		bossHp = math.max(0, bossHp - dmg)

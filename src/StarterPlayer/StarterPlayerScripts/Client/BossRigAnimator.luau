@@ -27,6 +27,7 @@ export type BossHandle = {
 	model: Model,
 	baseScale: number,
 	isFlyer: boolean,
+	facesPlusZ: boolean,
 	SetTransform: (self: BossHandle, pos: Vector3, lookAtPos: Vector3, extraPitch: number?, extraYaw: number?, extraRoll: number?) -> (),
 	Update: (self: BossHandle, dt: number, elapsed: number) -> (),
 	TriggerGesture: (self: BossHandle, name: string, duration: number?) -> (),
@@ -159,6 +160,7 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 	handle.model = clone
 	handle.baseScale = baseScale
 	handle.isFlyer = flyer
+	handle.facesPlusZ = facesPlusZ
 
 	local function buildFacingCF(pos: Vector3, target: Vector3, pitch: number, yaw: number, roll: number): CFrame
 		local flatTarget = Vector3.new(target.X, pos.Y, target.Z)

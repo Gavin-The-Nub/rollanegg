@@ -253,7 +253,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	}
 	activeRolls[player.UserId] = rollEntry
 
-	local extraTimeout = if pendingClash then 20 else 3.5
+	local extraTimeout = if pendingClash then 65 else 3.5
 	rollEntry.timeoutThread = task.delay(duration + extraTimeout, function()
 		finalizeRoll(player, rollId)
 	end)
@@ -340,6 +340,13 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 			entry.petRecord.sizeTitle = rolledNext.sizeTitle
 			entry.petRecord.finalIncome = rolledNext.finalIncome
 			entry.petRecord.oneIn = rolledNext.oneIn
+			local nextDuration = math.max(0.8, SlopeMath.ComputeRollDuration(nextBlock.gateDistance) / pc.speedFactor)
+			if entry.timeoutThread then
+				task.cancel(entry.timeoutThread)
+			end
+			entry.timeoutThread = task.delay(nextDuration + 65, function()
+				finalizeRoll(player, rollId)
+			end)
 			return {
 				ok = true,
 				won = true,
@@ -347,7 +354,7 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 				autoEquipped = markRes.autoEquipped,
 				guardianBuff = guardianBuff,
 				finalDistance = nextBlock.gateDistance,
-				duration = math.max(0.8, SlopeMath.ComputeRollDuration(nextBlock.gateDistance) / pc.speedFactor),
+				duration = nextDuration,
 				trajectory = SlopeMath.SampleTrajectory(nextBlock.gateDistance, 64, pc.lateralOffset),
 				nextClash = {
 					areaKey = ng.AreaKey,

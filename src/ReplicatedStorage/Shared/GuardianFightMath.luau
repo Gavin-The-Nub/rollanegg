@@ -302,7 +302,7 @@ function GuardianFightMath.BonusRingAngle(elapsed: number, startAngleDeg: number
 end
 
 -- Shortest angular distance check with 0/360 wrap-around.
-function GuardianFightMath.EvaluateBonusHit(needleDeg: number, targetDeg: number): string
+function GuardianFightMath.EvaluateBonusHit(needleDeg: number, targetDeg: number): "perfect" | "great" | "none"
 	local diff = math.abs((needleDeg - targetDeg + 180) % 360 - 180)
 	if diff <= GuardianFightMath.BONUS_PERFECT_HALF_DEG then
 		return "perfect"

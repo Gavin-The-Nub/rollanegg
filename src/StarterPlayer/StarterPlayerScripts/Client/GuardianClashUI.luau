@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
@@ -171,6 +172,89 @@ local function populatePlayerAvatarViewport(vp: ViewportFrame)
 	vp.Ambient = Color3.fromRGB(205, 210, 226)
 	vp.LightColor = Color3.fromRGB(255, 252, 246)
 	vp.LightDirection = Vector3.new(-0.4, -0.8, 0.7)
+end
+
+local function populateBossViewport(vp: ViewportFrame, modelName: string)
+	for _, child in ipairs(vp:GetChildren()) do
+		child:Destroy()
+	end
+	local tpl = findBossTemplate(modelName)
+	if not tpl then
+		return
+	end
+
+	local okClone, clone = pcall(function()
+		return tpl:Clone()
+	end)
+	if not (okClone and clone and clone:IsA("Model")) then
+		return
+	end
+
+	-- Smash Eggs JointPart bosses face +Z locally; Bone Mesh_* bosses face -Z locally.
+	local hasBones = clone:FindFirstChildWhichIsA("Bone", true) ~= nil
+
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if
+			desc:IsA("Script")
+			or desc:IsA("LocalScript")
+			or desc:IsA("ModuleScript")
+			or desc:IsA("Sound")
+			or desc:IsA("ForceField")
+			or desc:IsA("ParticleEmitter")
+			or desc:IsA("Trail")
+			or desc:IsA("Beam")
+			or desc:IsA("PointLight")
+			or desc:IsA("SpotLight")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("SurfaceGui")
+			or desc:IsA("Highlight")
+		then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+		end
+	end
+
+	local worldModel = Instance.new("WorldModel")
+	worldModel.Parent = vp
+
+	-- Rotate Bone models (-Z) by pi so BOTH families face +Z toward the camera,
+	-- with a slight -18 deg turn toward the center VS divider on the left.
+	local baseYaw = if hasBones then math.pi else 0
+	clone:PivotTo(CFrame.Angles(0, baseYaw + math.rad(-18), 0))
+	clone.Parent = worldModel
+
+	local boxCf, boxSize = clone:GetBoundingBox()
+	local center = boxCf.Position
+	local radius = math.max(1.0, boxSize.Magnitude * 0.5)
+	local fov = 26
+	local dist = radius / math.sin(math.rad(fov * 0.5)) * 0.9
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = fov
+	cam.CFrame = CFrame.lookAt(center + Vector3.new(-0.18, 0.14, 1).Unit * dist, center)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	vp.Ambient = Color3.fromRGB(205, 210, 226)
+	vp.LightColor = Color3.fromRGB(255, 252, 246)
+	vp.LightDirection = Vector3.new(0.4, -0.8, -0.7)
+end
+
+local function applyCompactScale(frame: Frame, contentHeight: number)
+	local cam = Workspace.CurrentCamera
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	if vpH <= 0 then
+		return
+	end
+	-- TopVsBattleHud occupies Y = 64..120; keep a 4px buffer below it when anchored at 0.56
+	local maxHalfH = math.max(60, vpH * 0.56 - 124)
+	local maxH = math.min(maxHalfH * 2, vpH - 136)
+	if maxH < contentHeight then
+		local sc = Instance.new("UIScale")
+		sc.Scale = math.clamp(maxH / contentHeight, 0.55, 1.0)
+		sc.Parent = frame
+	end
 end
 
 local function previewColorForBarPos(barPos: number): Color3
@@ -415,10 +499,7 @@ function GuardianClashUI.Create(): ClashUIHandle
 		bossVp.BackgroundTransparency = 1
 		bossVp.ZIndex = 204
 		bossVp.Parent = rightPanel
-		local bossTemplate = findBossTemplate(modelName)
-		if bossTemplate then
-			pcall(UIStyle.ShowModelInViewport, bossVp, bossTemplate, -22)
-		end
+		pcall(populateBossViewport, bossVp, modelName)
 
 		local bossLbl = Instance.new("TextLabel")
 		bossLbl.Name = "BossDisplayName"
@@ -437,17 +518,23 @@ function GuardianClashUI.Create(): ClashUIHandle
 
 		local recBadge = Instance.new("TextLabel")
 		recBadge.Name = "RecommendedBadge"
-		recBadge.Size = UDim2.fromOffset(250, 34)
+		recBadge.Size = UDim2.new(0.84, 0, 0, 34)
 		recBadge.Position = UDim2.new(0.94, 0, 1, -54)
 		recBadge.AnchorPoint = Vector2.new(1, 0)
 		recBadge.BackgroundColor3 = Color3.new(1, 1, 1)
 		recBadge.Font = Enum.Font.FredokaOne
-		recBadge.TextSize = 18
+		recBadge.TextScaled = true
 		recBadge.TextColor3 = Color3.fromRGB(38, 24, 6)
 		local hasRecPrefix = string.find(string.lower(recommendedText), "recommended", 1, true) ~= nil
 		recBadge.Text = if hasRecPrefix then recommendedText else ("Recommended " .. recommendedText)
 		recBadge.ZIndex = 205
 		recBadge.Parent = rightPanel
+		local recConstraint = Instance.new("UISizeConstraint")
+		recConstraint.MaxSize = Vector2.new(250, 34)
+		recConstraint.Parent = recBadge
+		local recTextConstraint = Instance.new("UITextSizeConstraint")
+		recTextConstraint.MaxTextSize = 18
+		recTextConstraint.Parent = recBadge
 		UIStyle.Corner(recBadge, 10)
 		UIStyle.Stroke(recBadge, 3, UIStyle.Colors.StrokeDark)
 		UIStyle.Gradient(recBadge, COLOR_GOLD, COLOR_GOLD_DARK, 90)
@@ -617,12 +704,15 @@ function GuardianClashUI.Create(): ClashUIHandle
 
 		local root = Instance.new("Frame")
 		root.Name = "TopVsBattleHud"
-		root.Size = UDim2.new(0, 680, 0, 56)
+		root.Size = UDim2.new(0.92, 0, 0, 56)
 		root.Position = UDim2.new(0.5, 0, 0, 64)
 		root.AnchorPoint = Vector2.new(0.5, 0)
 		root.BackgroundTransparency = 1
 		root.ZIndex = 20
 		root.Parent = gui
+		local hudConstraint = Instance.new("UISizeConstraint")
+		hudConstraint.MaxSize = Vector2.new(680, 56)
+		hudConstraint.Parent = root
 		battleHudRoot = root
 
 		local function buildSideBar(
@@ -849,11 +939,12 @@ function GuardianClashUI.Create(): ClashUIHandle
 		local root = Instance.new("Frame")
 		root.Name = "VerticalTimingBar"
 		root.Size = UDim2.fromOffset(180, TIMING_BAR_HEIGHT + 54)
-		root.Position = UDim2.new(1, -110, 0.52, 0)
+		root.Position = UDim2.new(1, -110, 0.56, 0)
 		root.AnchorPoint = Vector2.new(0.5, 0.5)
 		root.BackgroundTransparency = 1
 		root.ZIndex = 30
 		root.Parent = gui
+		applyCompactScale(root, TIMING_BAR_HEIGHT + 54)
 		timingBarRoot = root
 
 		local pill = Instance.new("Frame")
@@ -1027,11 +1118,12 @@ function GuardianClashUI.Create(): ClashUIHandle
 		local root = Instance.new("Frame")
 		root.Name = "CircularBonusRing"
 		root.Size = UDim2.fromOffset(176, 206)
-		root.Position = UDim2.new(1, -135, 0.52, 0)
+		root.Position = UDim2.new(1, -135, 0.56, 0)
 		root.AnchorPoint = Vector2.new(0.5, 0.5)
 		root.BackgroundTransparency = 1
 		root.ZIndex = 30
 		root.Parent = gui
+		applyCompactScale(root, 206)
 		bonusRingRoot = root
 
 		-- Outer dark circular track (148x148)
@@ -1176,16 +1268,24 @@ function GuardianClashUI.Create(): ClashUIHandle
 		strikeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 		strikeBtn.BackgroundColor3 = Color3.new(1, 1, 1)
 		strikeBtn.AutoButtonColor = false
-		strikeBtn.Font = Enum.Font.FredokaOne
-		strikeBtn.TextSize = 32
-		strikeBtn.TextColor3 = Color3.new(1, 1, 1)
-		strikeBtn.Text = "STRIKE!"
+		strikeBtn.Text = ""
 		strikeBtn.ZIndex = 35
 		strikeBtn.Parent = gui
 		UIStyle.Corner(strikeBtn, 16)
 		UIStyle.Stroke(strikeBtn, 4, UIStyle.Colors.StrokeDark)
 		UIStyle.Gradient(strikeBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
-		addTextStroke(strikeBtn, 3)
+
+		local strikeLbl = Instance.new("TextLabel")
+		strikeLbl.Name = "StrikeLabel"
+		strikeLbl.Size = UDim2.fromScale(1, 1)
+		strikeLbl.BackgroundTransparency = 1
+		strikeLbl.Font = Enum.Font.FredokaOne
+		strikeLbl.TextSize = 32
+		strikeLbl.TextColor3 = Color3.new(1, 1, 1)
+		strikeLbl.Text = "STRIKE!"
+		strikeLbl.ZIndex = 36
+		strikeLbl.Parent = strikeBtn
+		addTextStroke(strikeLbl, 3)
 		strikeBtn.Activated:Connect(triggerStrike)
 		bonusStrikeBtn = strikeBtn
 
@@ -1348,7 +1448,7 @@ function GuardianClashUI.Create(): ClashUIHandle
 
 		local card = Instance.new("Frame")
 		card.Name = "SurfBuddyRewardCard"
-		card.Size = UDim2.fromOffset(500, 266)
+		card.Size = UDim2.new(0.92, 0, 0, 266)
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
 		card.Position = UDim2.fromScale(0.5, 0.56)
 		card.BackgroundColor3 = COLOR_NAVY_BG
@@ -1356,6 +1456,9 @@ function GuardianClashUI.Create(): ClashUIHandle
 		card.BorderSizePixel = 0
 		card.ZIndex = 45
 		card.Parent = gui
+		local cardConstraint = Instance.new("UISizeConstraint")
+		cardConstraint.MaxSize = Vector2.new(500, 266)
+		cardConstraint.Parent = card
 		UIStyle.Corner(card, 20)
 		UIStyle.Stroke(card, 4, COLOR_GOLD)
 		rewardCard = card

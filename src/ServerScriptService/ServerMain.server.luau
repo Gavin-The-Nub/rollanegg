@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 local Config = ReplicatedStorage:WaitForChild("Config")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
+local AurasConfig = require(Config:WaitForChild("AurasConfig"))
 local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 
@@ -18,13 +19,126 @@ local RewardService = require(script.Parent:WaitForChild("RewardService"))
 local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local SettingsService = require(script.Parent:WaitForChild("SettingsService"))
+local GuardianService = require(script.Parent:WaitForChild("GuardianService"))
 
 ShopService.Init(PlayerDataService)
 TrainingService.Init(PlayerDataService)
-RollService.Init(PlayerDataService)
+RollService.Init(PlayerDataService, GuardianService)
 PlotService.Init(PlayerDataService)
 RewardService.Init(PlayerDataService, PlotService.ComputeBasePlotIncomePerSec)
 LeaderboardService.Init(PlayerDataService)
+GuardianService.Init(PlayerDataService)
+
+local function applyPlayerAura(player: Player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp or not hrp:IsA("BasePart") then
+		return
+	end
+	local data = PlayerDataService.GetData(player)
+	local auraId = if data and typeof(data.EquippedAura) == "string" then data.EquippedAura else GameConfig.DefaultAuraId
+	local auraCfg = AurasConfig.Get(auraId)
+
+	local oldEmitter = hrp:FindFirstChild("PlayerEquippedAura")
+	if oldEmitter then
+		oldEmitter:Destroy()
+	end
+	local oldLight = hrp:FindFirstChild("PlayerEquippedAuraLight")
+	if oldLight then
+		oldLight:Destroy()
+	end
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:GetAttribute("IsEquippedAuraEffect") then
+			desc:Destroy()
+		end
+	end
+
+	local aurasFolder = ReplicatedStorage:FindFirstChild("Auras")
+	local vfxFolder = ReplicatedStorage:FindFirstChild("VFX")
+	local auraModel: Instance? = nil
+	if typeof(auraCfg.Model) == "string" then
+		if aurasFolder then
+			auraModel = aurasFolder:FindFirstChild(auraCfg.Model)
+		end
+		if not auraModel and vfxFolder then
+			auraModel = vfxFolder:FindFirstChild(auraCfg.Model)
+		end
+	end
+
+	if auraModel then
+		local attachedCount = 0
+		local attRemap: { [Attachment]: Attachment } = {}
+		for _, part in ipairs(auraModel:GetDescendants()) do
+			if part:IsA("BasePart") then
+				local cleanName = string.gsub(part.Name, "EffectCarrier$", "")
+				local targetPart = char:FindFirstChild(cleanName) or char:FindFirstChild(part.Name)
+				local host: BasePart = if targetPart and targetPart:IsA("BasePart") then targetPart else hrp
+				for _, child in ipairs(part:GetChildren()) do
+					if child:IsA("ParticleEmitter") or child:IsA("PointLight") or child:IsA("SpotLight") or child:IsA("Attachment") then
+						local clone = child:Clone()
+						clone:SetAttribute("IsEquippedAuraEffect", true)
+						clone.Parent = host
+						if child:IsA("Attachment") and clone:IsA("Attachment") then
+							attRemap[child] = clone
+						end
+						attachedCount += 1
+					end
+				end
+			end
+		end
+		for _, desc in ipairs(auraModel:GetDescendants()) do
+			if desc:IsA("Beam") or desc:IsA("Trail") then
+				local a0 = (desc :: any).Attachment0
+				local a1 = (desc :: any).Attachment1
+				local new0 = if a0 then attRemap[a0] else nil
+				local new1 = if a1 then attRemap[a1] else nil
+				if new0 and new1 then
+					local clone = desc:Clone()
+					;(clone :: any).Attachment0 = new0
+					;(clone :: any).Attachment1 = new1
+					clone:SetAttribute("IsEquippedAuraEffect", true)
+					clone.Parent = hrp
+					attachedCount += 1
+				end
+			end
+		end
+		if attachedCount > 0 then
+			return
+		end
+	end
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "PlayerEquippedAura"
+	emitter.Color = ColorSequence.new(auraCfg.ColorA, auraCfg.ColorB)
+	emitter.LightEmission = auraCfg.LightEmission
+	emitter.LightInfluence = 0
+	emitter.Rate = 18 + math.floor(auraCfg.Order * 1.2)
+	emitter.Lifetime = NumberRange.new(0.8, 1.35)
+	emitter.Speed = NumberRange.new(2.2, 4.5)
+	emitter.SpreadAngle = Vector2.new(25, 25)
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.5, 0.55),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.7, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Parent = hrp
+
+	local light = Instance.new("PointLight")
+	light.Name = "PlayerEquippedAuraLight"
+	light.Color = auraCfg.ColorA
+	light.Brightness = 0.7 + auraCfg.LightEmission * 1.2
+	light.Range = 10 + auraCfg.Order * 0.25
+	light.Parent = hrp
+end
 
 local function applyPlayerTrail(player: Player)
 	local char = player.Character
@@ -35,14 +149,20 @@ local function applyPlayerTrail(player: Player)
 	if not hrp or not hrp:IsA("BasePart") then
 		return
 	end
-	local data = PlayerDataService.GetData(player)
-	local trailId = if data and typeof(data.EquippedTrail) == "string" then data.EquippedTrail else GameConfig.DefaultTrailId
-	local trailCfg = TrailsConfig.Get(trailId)
-
 	local old = hrp:FindFirstChild("PlayerEquippedTrail")
 	if old then
 		old:Destroy()
 	end
+	local data = PlayerDataService.GetData(player)
+	local trailId = if data and typeof(data.EquippedTrail) == "string" then data.EquippedTrail else ""
+	if trailId == "" then
+		return
+	end
+	local trailCfg = TrailsConfig.Get(trailId)
+	if not trailCfg then
+		return
+	end
+
 	local a0 = hrp:FindFirstChild("PlayerTrailA0")
 	if not a0 then
 		local att0 = Instance.new("Attachment")
@@ -182,20 +302,40 @@ bindRF("Roll_Finish", function(player, rollId)
 	return RollService.FinishRoll(player, rollId)
 end)
 
+bindRF("Roll_ResolveGuardianClash", function(player, rollId, turns)
+	return RollService.ResolveClash(player, rollId, turns)
+end)
+
 bindRF("Shop_BuyEgg", function(player, eggId, qty)
 	return ShopService.BuyEgg(player, eggId, qty)
 end)
 
-bindRF("Shop_BuyTrail", function(player, trailId)
-	local res = ShopService.BuyTrail(player, trailId)
+bindRF("Shop_BuyAura", function(player, auraId)
+	local res = ShopService.BuyAura(player, auraId)
 	if res.ok then
-		applyPlayerTrail(player)
+		applyPlayerAura(player)
 	end
 	return res
 end)
 
-bindRF("Shop_EquipTrail", function(player, trailId)
-	local res = ShopService.EquipTrail(player, trailId)
+bindRF("Shop_EquipAura", function(player, auraId)
+	local res = ShopService.EquipAura(player, auraId)
+	if res.ok then
+		applyPlayerAura(player)
+	end
+	return res
+end)
+
+bindRF("Guardian_EquipSurfBuddy", function(player, areaKey)
+	return GuardianService.EquipSurfBuddy(player, areaKey)
+end)
+
+bindRF("Guardian_UnequipSurfBuddy", function(player, areaKey)
+	return GuardianService.UnequipSurfBuddy(player, areaKey)
+end)
+
+bindRF("Index_EquipTrail", function(player, trailId)
+	local res = ShopService.EquipIndexTrail(player, trailId)
 	if res.ok then
 		applyPlayerTrail(player)
 	end
@@ -333,6 +473,7 @@ local function spawnAtSummit(player: Player, character: Model)
 			local plotSpawn = if plot then plot:FindFirstChild("SpawnPoint") :: BasePart? else nil
 			if plotSpawn then
 				hrp.CFrame = plotSpawn.CFrame + Vector3.new(0, 4, 0)
+				applyPlayerAura(player)
 				applyPlayerTrail(player)
 				return
 			end
@@ -341,6 +482,7 @@ local function spawnAtSummit(player: Player, character: Model)
 			hrp.CFrame = spawnPad.CFrame + Vector3.new(0, 4, 0)
 		end
 	end
+	applyPlayerAura(player)
 	applyPlayerTrail(player)
 end
 

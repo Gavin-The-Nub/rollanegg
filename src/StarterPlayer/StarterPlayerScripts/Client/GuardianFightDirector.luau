@@ -166,7 +166,7 @@ local function playPlayerAttack(
 	local isBonus = bonus == "perfect" or bonus == "great"
 	local isPerfect = bonus == "perfect"
 
-	-- Dash forward (0.16s, +25 deg tilt) + Surf Buddies hop
+	-- Dash forward (0.16s, -25 deg tilt forward) + Surf Buddies hop
 	local dashDur = 0.16
 	local dashStart = os.clock()
 	while (os.clock() - dashStart) < dashDur do
@@ -175,7 +175,7 @@ local function playPlayerAttack(
 		local ease = u * u
 		local dt = ctx.stepBoss(now)
 		local pos = ctx.playerStandPos:Lerp(strikePos, ease)
-		ctx.setPlayerPose(pos, ctx.bossPadPos, math.rad(25) * ease, 0, 0)
+		ctx.setPlayerPose(pos, ctx.bossPadPos, math.rad(-25) * ease, 0, 0)
 		local hopY = math.sin(u * math.pi) * 2.4
 		ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8 + hopY, 0), now - dashStart, dt)
 		applyBattleCamera(ctx.cam, ctx.layout, now, 0, -1.2 * ease)
@@ -247,7 +247,7 @@ local function playPlayerAttack(
 		local u = math.clamp((now - retStart) / retDur, 0, 1)
 		local dt = ctx.stepBoss(now)
 		local pos = strikePos:Lerp(ctx.playerStandPos, u)
-		ctx.setPlayerPose(pos, ctx.bossPadPos, math.rad(25) * (1 - u), 0, 0)
+		ctx.setPlayerPose(pos, ctx.bossPadPos, math.rad(-25) * (1 - u), 0, 0)
 
 		if ctx.boss then
 			local kbWave = math.sin(u * math.pi)
@@ -353,7 +353,7 @@ local function playBossAttack(
 		end
 		local recoilWave = math.sin(u * math.pi)
 		local recoilPos = ctx.playerStandPos - ctx.lungeDir * (2.0 * recoilWave)
-		ctx.setPlayerPose(recoilPos, ctx.bossPadPos, math.rad(-14) * recoilWave, 0, 0)
+		ctx.setPlayerPose(recoilPos, ctx.bossPadPos, math.rad(14) * recoilWave, 0, 0)
 		ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), now - retStart, dt)
 		ctx.ui:SetDangerVignette(0.32 * (1 - u))
 		applyBattleCamera(ctx.cam, ctx.layout, now, 0.85 * ctx.shakeScale * (1 - u), 2.5 * (1 - u))
@@ -405,6 +405,7 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 		})
 	end
 
+	local koPitch = (if ctx.boss and ctx.boss.facesPlusZ then -1 else 1) * math.rad(25)
 	local secondFlashDone = false
 	local stagDur = GuardianFightMath.DEFEAT_STAGGER_DURATION
 	local stagStart = os.clock()
@@ -429,7 +430,7 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 			ctx.boss:SetTransform(
 				ctx.bossPos + Vector3.new(shakeX, 0, 0),
 				ctx.playerPadPos,
-				math.rad(-25) * u,
+				koPitch * u,
 				0,
 				0
 			)
@@ -459,7 +460,7 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 			ctx.boss:SetTransform(
 				ctx.bossPos + Vector3.new(0, sample.heightOffset, 0),
 				ctx.playerPadPos,
-				math.rad(-25),
+				koPitch,
 				sample.yawRad,
 				0
 			)
@@ -596,7 +597,7 @@ local function playLoseSequence(ctx: StageContext, playerMaxHp: number)
 		end
 		local kbOff, spin = GuardianFightMath.Knockback(a, 14, 6)
 		local kbPos = ctx.playerStandPos + backDir * kbOff.Z + Vector3.new(0, kbOff.Y, 0)
-		ctx.setPlayerPose(kbPos, ctx.bossPadPos, -spin * 0.25, 0, spin * 0.15)
+		ctx.setPlayerPose(kbPos, ctx.bossPadPos, spin * 0.25, 0, spin * 0.15)
 		ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
 		if ctx.cam then
 			local sx = (math.random() - 0.5) * 0.55 * ctx.shakeScale * (1 - a)
@@ -644,6 +645,9 @@ function GuardianFightDirector.Run(
 	local savedHrpCF: CFrame? = if hrp then hrp.CFrame else nil
 	local savedHrpAnchored: boolean? = if hrp then hrp.Anchored else nil
 	local savedAutoRotate: boolean? = if hum then hum.AutoRotate else nil
+	local rawRim = if char then char:FindFirstChild("SurfRimHighlight") else nil
+	local savedRimHighlight: Highlight? = if rawRim and rawRim:IsA("Highlight") then rawRim else nil
+	local savedRimEnabled: boolean? = if savedRimHighlight then savedRimHighlight.Enabled else nil
 	local hipToRoot = computeHipToRoot(char, hrp, hum)
 
 	local ui = GuardianClashUI.Create()
@@ -694,6 +698,9 @@ function GuardianFightDirector.Run(
 		if hum and hum.Parent and savedAutoRotate ~= nil then
 			hum.AutoRotate = savedAutoRotate
 		end
+		if savedRimHighlight and savedRimHighlight.Parent and savedRimEnabled ~= nil then
+			savedRimHighlight.Enabled = savedRimEnabled
+		end
 		setEggPivot(eggVisual, gatePos, 0)
 		if surfMount then
 			surfMount:SetCombatPose("Surf")
@@ -702,7 +709,7 @@ function GuardianFightDirector.Run(
 		end
 		if surfBuddies then
 			surfBuddies:SetFlankMode(false)
-			surfBuddies:Update(gatePos, 0, 1 / 60, nil, 0, if cam then cam.CFrame.Position else nil)
+			surfBuddies:Update(gatePos, SurfMath.BUDDY_ENTRANCE_DURATION + 2, 1 / 60, nil, 0, if cam then cam.CFrame.Position else nil)
 		end
 	end
 
@@ -781,6 +788,16 @@ function GuardianFightDirector.Run(
 		if hum and hum.Parent then
 			hum.AutoRotate = false
 		end
+		if char and char.Parent then
+			for _, d in ipairs(char:GetDescendants()) do
+				if d:IsA("Motor6D") then
+					d.Transform = CFrame.identity
+				end
+			end
+		end
+		if savedRimHighlight and savedRimHighlight.Parent then
+			savedRimHighlight.Enabled = false
+		end
 		setPlayerPose(playerStandPos, bossPadPos, 0, 0, 0)
 
 		if surfBuddies then
@@ -788,9 +805,11 @@ function GuardianFightDirector.Run(
 			surfBuddies:RoarAll()
 		end
 
-		local function updateBuddies(anchorPos: Vector3, elapsed: number, dt: number)
+		local fightStart = os.clock()
+		local function updateBuddies(anchorPos: Vector3, _elapsed: number, dt: number)
 			if surfBuddies then
-				surfBuddies:Update(anchorPos, elapsed, dt, nil, 0, if cam then cam.CFrame.Position else nil)
+				local buddyElapsed = SurfMath.BUDDY_ENTRANCE_DURATION + 2 + (os.clock() - fightStart)
+				surfBuddies:Update(anchorPos, buddyElapsed, dt, nil, 0, if cam then cam.CFrame.Position else nil)
 			end
 		end
 
@@ -852,7 +871,6 @@ function GuardianFightDirector.Run(
 			playerFlashEnd = os.clock() + playerFlashDur
 		end
 
-		local fightStart = os.clock()
 		local lastBossTick = fightStart
 
 		local function stepBoss(now: number): number
@@ -996,7 +1014,7 @@ function GuardianFightDirector.Run(
 
 				local pulse = 0.5 + 0.5 * math.sin(elapsed * 14)
 				setChargeAura(true, auraColor, pulse)
-				setPlayerPose(playerStandPos, bossPadPos, math.rad(-12), 0, 0)
+				setPlayerPose(playerStandPos, bossPadPos, math.rad(12), 0, 0)
 				if boss then
 					boss:SetTransform(bossPos, playerPadPos)
 				end

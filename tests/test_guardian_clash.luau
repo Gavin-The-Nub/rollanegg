@@ -97,6 +97,7 @@ assert(math.abs(GuardianClashMath.BarMultiplier(0.85) - 1.0) < 1e-4, "BarMultipl
 assert(math.abs(GuardianClashMath.BarMultiplier(1.0) - 1.0) < 1e-4, "BarMultiplier(1.0) == 1.0")
 assert(math.abs(GuardianClashMath.BarMultiplier(-5) - 0.45) < 1e-4, "BarMultiplier clamps low")
 assert(math.abs(GuardianClashMath.BarMultiplier(5) - 1.0) < 1e-4, "BarMultiplier clamps high")
+assert(math.abs(GuardianClashMath.BarMultiplier(0 / 0) - 0.45) < 1e-4, "BarMultiplier guards NaN")
 
 assert(math.abs(GuardianClashMath.BonusMultiplier("none") - 1.0) < 1e-4, "none bonus == 1.0")
 assert(math.abs(GuardianClashMath.BonusMultiplier("great") - 1.25) < 1e-4, "great bonus == 1.25")
@@ -143,5 +144,14 @@ local spoofedTurns = {
 }
 local spoofedLose = GuardianClashMath.SimulateTurnBattle(60, 100, 0, spoofedTurns)
 assert(spoofedLose.won == false, "Spoofed out-of-range bar values must clamp and lose at 60% power")
+
+local nanTurns = {
+	{ bar = 0 / 0, bonus = "perfect" },
+	{ bar = 0 / 0, bonus = "perfect" },
+	{ bar = 0 / 0, bonus = "perfect" },
+}
+local nanRes = GuardianClashMath.SimulateTurnBattle(100, 100, 0, nanTurns)
+assert(nanRes.won == false, "NaN bar values must clamp to 0 and not produce NaN boss HP")
+assert(nanRes.bossHp == nanRes.bossHp and nanRes.bossHp > 0, "Boss HP must remain finite after NaN bar input")
 
 print("ALL GUARDIAN CLASH TESTS PASSED")
