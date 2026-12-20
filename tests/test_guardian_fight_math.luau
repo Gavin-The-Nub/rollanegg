@@ -97,4 +97,48 @@ local pulseIdle = GuardianFightMath.BossAttackPulse(0.1, 0.85)
 Runner.assertTrue(pulseWindup.active, "Boss attack active at interval boundary")
 Runner.assertTrue(not pulseIdle.active, "Boss attack inactive at start of cycle")
 
+local function vecMag(v: Vector3): number
+	return math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
+end
+
+-- ArenaLayout
+local layout = GuardianFightMath.ArenaLayout()
+Runner.assertNear(layout.origin.Y, 4000, 1e-4, "Default arena origin is at Y=4000")
+Runner.assertNear(layout.playerPadPos.Y, layout.bossPadPos.Y, 1e-4, "Player and boss pads are level")
+Runner.assertTrue(vecMag(layout.bossPadPos - layout.playerPadPos) > 20, "Pads have clear diagonal separation")
+Runner.assertTrue(layout.battleCamPos.Y > layout.playerPadPos.Y, "Battle camera sits above pad level")
+
+-- BattleHpFractions
+local pWinStart, bWinStart = GuardianFightMath.BattleHpFractions(1.25, 0.0)
+local pWinEnd, bWinEnd = GuardianFightMath.BattleHpFractions(1.25, 1.0)
+Runner.assertNear(pWinStart, 1.0, 1e-4, "Player starts at full HP")
+Runner.assertNear(bWinStart, 1.0, 1e-4, "Boss starts at full HP")
+Runner.assertTrue(bWinEnd < 0.18, "Winning ratio drains Boss HP near zero by end")
+Runner.assertTrue(pWinEnd > 0.45, "Winning ratio keeps Player HP healthy")
+
+local _, bLoseEnd = GuardianFightMath.BattleHpFractions(0.6, 1.0)
+local pLoseEnd, _ = GuardianFightMath.BattleHpFractions(0.6, 1.0)
+Runner.assertTrue(pLoseEnd < 0.18, "Losing ratio drains Player HP near zero by end")
+Runner.assertTrue(bLoseEnd > 0.25, "Losing ratio leaves Boss HP healthy")
+
+-- ProjectilePosition & CaptureEggArc
+local pFrom = Vector3.new(-10, 4000, 12)
+local pTo = Vector3.new(10, 4000, -12)
+local proj0 = GuardianFightMath.ProjectilePosition(0, pFrom, pTo, 3)
+local projMid = GuardianFightMath.ProjectilePosition(0.5, pFrom, pTo, 3)
+local proj1 = GuardianFightMath.ProjectilePosition(1, pFrom, pTo, 3)
+Runner.assertNear(vecMag(proj0 - pFrom), 0, 1e-4, "Projectile starts at fromPos")
+Runner.assertNear(projMid.Y, 4003, 1e-4, "Projectile peaks at +arcHeight")
+Runner.assertNear(vecMag(proj1 - pTo), 0, 1e-4, "Projectile ends at toPos")
+
+local capMid = GuardianFightMath.CaptureEggArc(0.5, pFrom, pTo)
+Runner.assertTrue(capMid.Y > pFrom.Y + 8, "CaptureEggArc has high Pokeball-style lob")
+
+-- CaptureWobbleAngle (3 wobbles, settles to 0 at start and end)
+Runner.assertNear(GuardianFightMath.CaptureWobbleAngle(0), 0, 1e-4, "Wobble starts at 0")
+Runner.assertNear(GuardianFightMath.CaptureWobbleAngle(1), 0, 1e-4, "Wobble ends at 0")
+Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.16)) > 0.15, "Wobble 1 tilts noticeably")
+Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.50)) > 0.15, "Wobble 2 tilts noticeably")
+Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.83)) > 0.10, "Wobble 3 tilts noticeably")
+
 print("ALL test_guardian_fight_math PASS")

@@ -187,4 +187,90 @@ function GuardianFightMath.BossAttackPulse(elapsed: number, interval: number?): 
 	return { active = false, alpha = 0, blastProgress = 0 }
 end
 
+GuardianFightMath.ARENA_ORIGIN = Vector3.new(0, 4000, 0)
+GuardianFightMath.TRANSITION_DURATION = 0.25
+GuardianFightMath.CAPTURE_THROW_DURATION = 0.45
+GuardianFightMath.CAPTURE_PULL_DURATION = 0.35
+GuardianFightMath.CAPTURE_WOBBLE_DURATION = 1.0
+GuardianFightMath.CAPTURE_REVEAL_DURATION = 1.15
+GuardianFightMath.BUDDY_ASSIST_INTERVAL = 1.2
+
+export type ArenaLayoutResult = {
+	origin: Vector3,
+	playerPadPos: Vector3,
+	bossPadPos: Vector3,
+	battleCamPos: Vector3,
+	battleCamLook: Vector3,
+	introCamPos: Vector3,
+	introCamLook: Vector3,
+	captureCamPos: Vector3,
+	captureCamLook: Vector3,
+}
+
+function GuardianFightMath.ArenaLayout(origin: Vector3?): ArenaLayoutResult
+	local o = origin or GuardianFightMath.ARENA_ORIGIN
+	local playerPadPos = o + Vector3.new(-10, 0.2, 12)
+	local bossPadPos = o + Vector3.new(10, 0.2, -12)
+	return {
+		origin = o,
+		playerPadPos = playerPadPos,
+		bossPadPos = bossPadPos,
+		battleCamPos = o + Vector3.new(-17, 7.5, 25),
+		battleCamLook = o + Vector3.new(4, 5.5, -6),
+		introCamPos = bossPadPos + Vector3.new(-12, 4.5, 16),
+		introCamLook = bossPadPos + Vector3.new(0, 5.5, 0),
+		captureCamPos = o + Vector3.new(-3, 6.5, 6),
+		captureCamLook = bossPadPos + Vector3.new(0, 3.5, 0),
+	}
+end
+
+-- Maps live server-authoritative clash ratio + elapsed battle progress [0, 1]
+-- into (playerHpFrac, bossHpFrac) for Pokémon-style HP bars.
+function GuardianFightMath.BattleHpFractions(finalRatio: number, elapsedFrac: number): (number, number)
+	local t = math.clamp(elapsedFrac, 0, 1)
+	local ease = smoothstep(t)
+	local r = math.clamp(finalRatio, 0.25, 2.0)
+	if r >= 1.0 then
+		local dominance = math.clamp((r - 1.0) / 0.5, 0, 1)
+		local bossTarget = 0.08 - 0.04 * dominance
+		local playerTarget = 0.52 + 0.30 * dominance
+		local bossHp = math.clamp(1.0 - (1.0 - bossTarget) * ease, 0.04, 1.0)
+		local playerHp = math.clamp(1.0 - (1.0 - playerTarget) * ease, 0.04, 1.0)
+		return playerHp, bossHp
+	else
+		local deficit = math.clamp((1.0 - r) / 0.5, 0, 1)
+		local playerTarget = 0.12 - 0.08 * deficit
+		local bossTarget = 0.32 + 0.45 * deficit
+		local playerHp = math.clamp(1.0 - (1.0 - playerTarget) * ease, 0.04, 1.0)
+		local bossHp = math.clamp(1.0 - (1.0 - bossTarget) * ease, 0.04, 1.0)
+		return playerHp, bossHp
+	end
+end
+
+function GuardianFightMath.ProjectilePosition(alpha: number, fromPos: Vector3, toPos: Vector3, arcHeight: number?): Vector3
+	local a = math.clamp(alpha, 0, 1)
+	local h = arcHeight or 2.5
+	local x = fromPos.X + (toPos.X - fromPos.X) * a
+	local y = fromPos.Y + (toPos.Y - fromPos.Y) * a + 4 * a * (1 - a) * h
+	local z = fromPos.Z + (toPos.Z - fromPos.Z) * a
+	return Vector3.new(x, y, z)
+end
+
+function GuardianFightMath.CaptureEggArc(alpha: number, fromPos: Vector3, toPos: Vector3): Vector3
+	return GuardianFightMath.ProjectilePosition(alpha, fromPos, toPos, 11.0)
+end
+
+-- 3 dramatic Pokéball-style wobbles across alpha in [0, 1].
+function GuardianFightMath.CaptureWobbleAngle(alpha: number): number
+	local a = math.clamp(alpha, 0, 1)
+	if a <= 0 or a >= 1 then
+		return 0
+	end
+	local wobbleIndex = math.floor(a * 3)
+	local localU = (a * 3) - wobbleIndex
+	local dir = if wobbleIndex % 2 == 0 then 1 else -1
+	local amp = if wobbleIndex == 2 then 0.34 else 0.48
+	return dir * amp * math.sin(localU * math.pi)
+end
+
 return GuardianFightMath
