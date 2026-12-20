@@ -1,12 +1,14 @@
 --!strict
--- Pokémon-style UI controller for the Guardian Boss Battle & Capture Cutscene:
---   - White double-flash + black shutter bar scene transitions
---   - Top-left Boss HP/Nameplate card & bottom-right Player HP/Nameplate card
---   - Bottom Pokémon dialogue & ATTACK! action box with live combo counter
---   - Floating hit damage/crit popups, danger vignette, skip button, and "GOTCHA!" capture reward card
+-- Rebuilt Boss Fight UI controller for the Guardian Turn-Based Timing Clash:
+--   - Blue/Red diagonal split intro ("Curtain Reveal") with Player & Boss ViewportFrames
+--   - Top VS HP Bar HUD anchored safely below Roblox's topbar inset (Y = 64px) with white damage trails
+--   - Vertical moving power timing bar (5-segment Red -> Bright Green) with live damage preview
+--   - Circular bonus timing ring with perimeter target ticks, rotating needle, countdown bar & STRIKE! button
+--   - Floating hit/bonus popups, red danger vignette, skip button, outcome banner, and Surf Buddy reward card
 -- All 3D arena, boss, camera, character, and VFX orchestration lives in GuardianFightDirector.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -17,95 +19,185 @@ local GuardianClashUI = {}
 local COLOR_NAVY_BG = Color3.fromRGB(20, 26, 44)
 local COLOR_NAVY_DARK = Color3.fromRGB(14, 18, 32)
 local COLOR_BORDER_WHITE = Color3.fromRGB(245, 248, 255)
-local COLOR_HP_GREEN = Color3.fromRGB(95, 235, 95)
-local COLOR_HP_YELLOW = Color3.fromRGB(255, 210, 65)
-local COLOR_HP_RED = Color3.fromRGB(245, 75, 75)
-local COLOR_GOLD = Color3.fromRGB(255, 215, 75)
-local COLOR_GOLD_DARK = Color3.fromRGB(235, 155, 25)
-local COLOR_PLAYER_PWR = Color3.fromRGB(110, 235, 115)
+local COLOR_BLUE_LEFT_TOP = Color3.fromRGB(48, 128, 245)
+local COLOR_BLUE_LEFT_BOT = Color3.fromRGB(32, 94, 206)
+local COLOR_RED_RIGHT_TOP = Color3.fromRGB(232, 62, 62)
+local COLOR_RED_RIGHT_BOT = Color3.fromRGB(186, 36, 36)
+local COLOR_HP_GREEN = Color3.fromRGB(74, 226, 94)
+local COLOR_HP_RED = Color3.fromRGB(238, 66, 66)
+local COLOR_GOLD = Color3.fromRGB(255, 215, 65)
+local COLOR_GOLD_DARK = Color3.fromRGB(235, 155, 22)
+local COLOR_TIMER_ORANGE = Color3.fromRGB(255, 178, 42)
+
+local TIMING_SEGMENTS: { Color3 } = {
+	Color3.fromRGB(54, 236, 86), -- Top: Bright Green
+	Color3.fromRGB(152, 234, 72), -- Light Green
+	Color3.fromRGB(255, 222, 64), -- Yellow
+	Color3.fromRGB(255, 140, 44), -- Orange
+	Color3.fromRGB(235, 56, 56), -- Bottom: Red
+}
+
+local TIMING_BAR_HEIGHT = 260
 
 export type ClashUIHandle = {
-	PlayTransitionIn: (self: ClashUIHandle, duration: number?) -> (),
-	PlayTransitionOut: (self: ClashUIHandle, duration: number?) -> (),
-	ShowIntroBanner: (self: ClashUIHandle, guardianName: string, onSkip: () -> (), powerText: string?) -> (),
-	HideIntroBanner: (self: ClashUIHandle) -> (),
+	ShowSplitIntro: (
+		self: ClashUIHandle,
+		playerName: string,
+		bossName: string,
+		modelName: string,
+		recommendedText: string,
+		onSkip: () -> ()
+	) -> (),
+	OpenCurtain: (self: ClashUIHandle, duration: number) -> (),
 	ShowBattleHud: (
 		self: ClashUIHandle,
+		playerName: string,
+		playerMaxHp: number,
 		bossName: string,
-		bossPowerText: string,
-		playerPowerText: string,
-		buddyCount: number,
-		onTap: () -> ()
+		bossMaxHp: number
 	) -> (),
-	SetBossHp: (self: ClashUIHandle, fraction: number) -> (),
-	SetPlayerHp: (self: ClashUIHandle, fraction: number) -> (),
-	SetDialogue: (self: ClashUIHandle, text: string) -> (),
-	SetCombo: (self: ClashUIHandle, count: number) -> (),
-	PulseTap: (self: ClashUIHandle) -> (),
-	FlashCombo: (self: ClashUIHandle) -> (),
-	SpawnHitPopup: (self: ClashUIHandle, text: string, color: Color3?) -> (),
+	SetPlayerHp: (self: ClashUIHandle, current: number, maxHp: number) -> (),
+	SetBossHp: (self: ClashUIHandle, current: number, maxHp: number) -> (),
+	ShowTimingBar: (self: ClashUIHandle, onLock: () -> ()) -> (),
+	UpdateTimingBar: (self: ClashUIHandle, barPos: number, previewDamage: number) -> (),
+	HideTimingBar: (self: ClashUIHandle) -> (),
+	ShowBonusRing: (self: ClashUIHandle, targetDeg: number, onStrike: () -> ()) -> (),
+	UpdateBonusRing: (self: ClashUIHandle, needleDeg: number, remainingSec: number, maxSec: number) -> (),
+	HideBonusRing: (self: ClashUIHandle) -> (),
+	SpawnHitPopup: (self: ClashUIHandle, text: string, color: Color3?, isBig: boolean?) -> (),
 	SetDangerVignette: (self: ClashUIHandle, alpha: number) -> (),
 	ShowSkipButton: (self: ClashUIHandle, onSkip: () -> ()) -> (),
 	HideSkipButton: (self: ClashUIHandle) -> (),
-	ShowCaptureReward: (self: ClashUIHandle, guardianName: string, buffText: string, autoEquipped: boolean) -> (),
+	ShowRewardCard: (
+		self: ClashUIHandle,
+		bossName: string,
+		buffText: string,
+		autoEquipped: boolean,
+		onContinue: () -> ()
+	) -> (),
 	ShowOutcomeBanner: (self: ClashUIHandle, text: string, color: Color3, subText: string?) -> (),
 	Destroy: (self: ClashUIHandle) -> (),
 }
 
-local function hpColorForFraction(fraction: number): Color3
-	if fraction > 0.5 then
-		return COLOR_HP_GREEN
-	elseif fraction >= 0.2 then
-		return COLOR_HP_YELLOW
+local function addTextStroke(label: GuiObject, thickness: number, color: Color3?): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = thickness
+	stroke.Color = color or UIStyle.Colors.StrokeDark
+	stroke.Parent = label
+	return stroke
+end
+
+local function findBossTemplate(modelName: string): Model?
+	if modelName == "" then
+		return nil
+	end
+	local zoneBosses = ReplicatedStorage:FindFirstChild("ZoneBosses")
+	if zoneBosses then
+		local found = zoneBosses:FindFirstChild(modelName)
+		if found and found:IsA("Model") then
+			return found
+		end
+	end
+	local animals = ReplicatedStorage:FindFirstChild("Animals")
+	if animals then
+		local found = animals:FindFirstChild(modelName)
+		if found and found:IsA("Model") then
+			return found
+		end
+	end
+	return nil
+end
+
+local function populatePlayerAvatarViewport(vp: ViewportFrame)
+	for _, child in ipairs(vp:GetChildren()) do
+		child:Destroy()
+	end
+	local player = Players.LocalPlayer
+	local char = if player then player.Character else nil
+	if not (char and char:IsA("Model")) then
+		return
+	end
+
+	local prevArchivable = char.Archivable
+	char.Archivable = true
+	local okClone, cloned = pcall(function()
+		return char:Clone()
+	end)
+	char.Archivable = prevArchivable
+	if not (okClone and cloned and cloned:IsA("Model")) then
+		return
+	end
+
+	for _, desc in ipairs(cloned:GetDescendants()) do
+		if
+			desc:IsA("Script")
+			or desc:IsA("LocalScript")
+			or desc:IsA("ModuleScript")
+			or desc:IsA("Sound")
+			or desc:IsA("ForceField")
+			or desc:IsA("ParticleEmitter")
+			or desc:IsA("Trail")
+			or desc:IsA("Beam")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("SurfaceGui")
+			or desc:IsA("Highlight")
+		then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+		end
+	end
+
+	local worldModel = Instance.new("WorldModel")
+	worldModel.Parent = vp
+
+	-- Face slightly toward the center VS divider
+	cloned:PivotTo(CFrame.Angles(0, math.rad(-18), 0))
+	cloned.Parent = worldModel
+
+	local boxCf, boxSize = cloned:GetBoundingBox()
+	local center = boxCf.Position + Vector3.new(0, boxSize.Y * 0.06, 0)
+	local radius = math.max(1.2, boxSize.Magnitude * 0.45)
+	local fov = 28
+	local dist = radius / math.sin(math.rad(fov * 0.5)) * 0.92
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = fov
+	cam.CFrame = CFrame.lookAt(center + Vector3.new(0.18, 0.14, -1).Unit * dist, center)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	vp.Ambient = Color3.fromRGB(205, 210, 226)
+	vp.LightColor = Color3.fromRGB(255, 252, 246)
+	vp.LightDirection = Vector3.new(-0.4, -0.8, 0.7)
+end
+
+local function previewColorForBarPos(barPos: number): Color3
+	if barPos >= 0.85 then
+		return Color3.fromRGB(80, 255, 110)
+	elseif barPos >= 0.6 then
+		return Color3.fromRGB(185, 248, 88)
+	elseif barPos >= 0.4 then
+		return COLOR_GOLD
+	elseif barPos >= 0.2 then
+		return Color3.fromRGB(255, 155, 60)
 	else
-		return COLOR_HP_RED
+		return Color3.fromRGB(255, 95, 95)
 	end
 end
 
-local function createHpBar(parent: Instance, pos: UDim2, size: UDim2, zIndex: number): Frame
-	local holder = Instance.new("Frame")
-	holder.Name = "HpRow"
-	holder.Size = size
-	holder.Position = pos
-	holder.BackgroundTransparency = 1
-	holder.ZIndex = zIndex
-	holder.Parent = parent
-
-	local tag = Instance.new("TextLabel")
-	tag.Name = "HpTag"
-	tag.Size = UDim2.new(0, 30, 1, 0)
-	tag.BackgroundTransparency = 1
-	tag.Font = Enum.Font.FredokaOne
-	tag.TextSize = 16
-	tag.TextColor3 = COLOR_GOLD
-	tag.TextXAlignment = Enum.TextXAlignment.Left
-	tag.Text = "HP"
-	tag.ZIndex = zIndex + 1
-	tag.Parent = holder
-
-	local track = Instance.new("Frame")
-	track.Name = "HpTrack"
-	track.Size = UDim2.new(1, -34, 0, 16)
-	track.Position = UDim2.new(0, 34, 0.5, 0)
-	track.AnchorPoint = Vector2.new(0, 0.5)
-	track.BackgroundColor3 = COLOR_NAVY_DARK
-	track.BorderSizePixel = 0
-	track.ClipsDescendants = true
-	track.ZIndex = zIndex + 1
-	track.Parent = holder
-	UIStyle.Corner(track, 6)
-	UIStyle.Stroke(track, 2, Color3.fromRGB(70, 82, 110))
-
-	local fill = Instance.new("Frame")
-	fill.Name = "HpFill"
-	fill.Size = UDim2.new(1, 0, 1, 0)
-	fill.BackgroundColor3 = COLOR_HP_GREEN
-	fill.BorderSizePixel = 0
-	fill.ZIndex = zIndex + 2
-	fill.Parent = track
-	UIStyle.Corner(fill, 5)
-
-	return fill
+local function splitBuffPills(buffText: string): { string }
+	local pills: { string } = {}
+	for part in string.gmatch(buffText, "[^•|,]+") do
+		local trimmed = string.match(part, "^%s*(.-)%s*$")
+		if trimmed and #trimmed > 0 then
+			table.insert(pills, trimmed)
+		end
+	end
+	if #pills == 0 and #buffText > 0 then
+		table.insert(pills, buffText)
+	end
+	return pills
 end
 
 function GuardianClashUI.Create(): ClashUIHandle
@@ -122,76 +214,84 @@ function GuardianClashUI.Create(): ClashUIHandle
 	end
 
 	local destroyed = false
-	local inputConn: RBXScriptConnection? = nil
 
-	-- Intro / Skip / Outcome / Capture Reward containers
-	local introBanner: TextLabel? = nil
-	local introSubBadge: TextLabel? = nil
+	-- Input connections
+	local introInputConn: RBXScriptConnection? = nil
+	local timingInputConn: RBXScriptConnection? = nil
+	local bonusInputConn: RBXScriptConnection? = nil
+
+	-- Split intro state
+	local splitIntroRoot: Frame? = nil
+	local leftCurtain: Frame? = nil
+	local rightCurtain: Frame? = nil
+	local slashDivider: Frame? = nil
+	local vsBadgeLbl: TextLabel? = nil
+	local vsBadgeStroke: UIStroke? = nil
+	local vsPulseToken = 0
+
+	-- Top VS Battle HUD state
+	local battleHudRoot: Frame? = nil
+	local playerHpFill: Frame? = nil
+	local playerHpTrail: Frame? = nil
+	local playerHpText: TextLabel? = nil
+	local playerTrailToken = 0
+	local lastPlayerFrac = 1
+
+	local bossHpFill: Frame? = nil
+	local bossHpTrail: Frame? = nil
+	local bossHpText: TextLabel? = nil
+	local bossTrailToken = 0
+	local lastBossFrac = 1
+
+	-- Vertical Timing Bar state
+	local timingBarRoot: Frame? = nil
+	local timingClickCatcher: TextButton? = nil
+	local timingCursor: Frame? = nil
+	local timingPreviewLbl: TextLabel? = nil
+
+	-- Circular Bonus Ring state
+	local bonusRingRoot: Frame? = nil
+	local bonusClickCatcher: TextButton? = nil
+	local bonusStrikeBtn: TextButton? = nil
+	local bonusNeedleHolder: Frame? = nil
+	local bonusTimerFill: Frame? = nil
+	local bonusTimerLbl: TextLabel? = nil
+
+	-- Skip / Outcome / Reward state
 	local skipBtn: TextButton? = nil
 	local outcomeContainer: Frame? = nil
-	local captureCard: Frame? = nil
+	local rewardCard: Frame? = nil
 
-	-- Battle HUD containers & controls
-	local battleHudRoot: Frame? = nil
-	local bossHpFill: Frame? = nil
-	local playerHpFill: Frame? = nil
-	local dialogueLbl: TextLabel? = nil
-	local attackBtn: TextButton? = nil
-	local attackScale: UIScale? = nil
-	local comboSubLbl: TextLabel? = nil
-
-	-- Full-screen danger vignette (ZIndex 5)
+	-- Full-screen red danger vignette (ZIndex 5)
 	local vignette = Instance.new("Frame")
 	vignette.Name = "DangerVignette"
 	vignette.Size = UDim2.fromScale(1, 1)
-	vignette.BackgroundColor3 = Color3.fromRGB(220, 35, 35)
+	vignette.BackgroundColor3 = Color3.fromRGB(220, 32, 32)
 	vignette.BackgroundTransparency = 1
 	vignette.BorderSizePixel = 0
 	vignette.ZIndex = 5
 	vignette.Parent = gui
 
-	-- Full-screen white flash overlay for combo hits & transition flashes (ZIndex 35)
-	local flashFrame = Instance.new("Frame")
-	flashFrame.Name = "WhiteFlash"
-	flashFrame.Size = UDim2.fromScale(1, 1)
-	flashFrame.BackgroundColor3 = Color3.new(1, 1, 1)
-	flashFrame.BackgroundTransparency = 1
-	flashFrame.BorderSizePixel = 0
-	flashFrame.ZIndex = 35
-	flashFrame.Parent = gui
-
-	-- Pokémon black shutter bars (ZIndex 40, start offscreen)
-	local shutterTop = Instance.new("Frame")
-	shutterTop.Name = "ShutterTop"
-	shutterTop.Size = UDim2.fromScale(1, 0.52)
-	shutterTop.Position = UDim2.fromScale(0, -0.52)
-	shutterTop.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
-	shutterTop.BorderSizePixel = 0
-	shutterTop.ZIndex = 40
-	shutterTop.Parent = gui
-
-	local shutterBottom = Instance.new("Frame")
-	shutterBottom.Name = "ShutterBottom"
-	shutterBottom.Size = UDim2.fromScale(1, 0.52)
-	shutterBottom.Position = UDim2.fromScale(0, 1.0)
-	shutterBottom.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
-	shutterBottom.BorderSizePixel = 0
-	shutterBottom.ZIndex = 40
-	shutterBottom.Parent = gui
-
 	local handle = {} :: ClashUIHandle
 
-	local function disconnectInput()
-		if inputConn then
-			inputConn:Disconnect()
-			inputConn = nil
+	local function disconnectIntroInput()
+		if introInputConn then
+			introInputConn:Disconnect()
+			introInputConn = nil
 		end
 	end
 
-	local function hideBattleHud()
-		disconnectInput()
-		if battleHudRoot then
-			battleHudRoot.Visible = false
+	local function disconnectTimingInput()
+		if timingInputConn then
+			timingInputConn:Disconnect()
+			timingInputConn = nil
+		end
+	end
+
+	local function disconnectBonusInput()
+		if bonusInputConn then
+			bonusInputConn:Disconnect()
+			bonusInputConn = nil
 		end
 	end
 
@@ -200,62 +300,985 @@ function GuardianClashUI.Create(): ClashUIHandle
 			outcomeContainer:Destroy()
 			outcomeContainer = nil
 		end
-		if captureCard then
-			captureCard:Destroy()
-			captureCard = nil
+		if rewardCard then
+			rewardCard:Destroy()
+			rewardCard = nil
 		end
 	end
 
-	function handle:PlayTransitionIn(duration: number?)
+	-- 1. Blue/Red Diagonal Split Intro & Curtain Reveal
+	function handle:ShowSplitIntro(
+		playerName: string,
+		bossName: string,
+		modelName: string,
+		recommendedText: string,
+		onSkip: () -> ()
+	)
 		if destroyed then
 			return
 		end
-		local totalDuration = math.max(0.15, duration or 0.55)
-		local flashStep = math.min(0.06, totalDuration * 0.14)
-		local shutterDuration = math.max(0.1, totalDuration - flashStep * 4)
+		disconnectIntroInput()
+		vsPulseToken += 1
+		local myPulseToken = vsPulseToken
 
-		-- Crisp white double-flash before shutter bars close
-		for _ = 1, 2 do
-			if destroyed or not flashFrame.Parent then
+		if splitIntroRoot then
+			splitIntroRoot:Destroy()
+			splitIntroRoot = nil
+		end
+
+		local root = Instance.new("Frame")
+		root.Name = "SplitIntro"
+		root.Size = UDim2.fromScale(1, 1)
+		root.BackgroundTransparency = 1
+		root.ClipsDescendants = true
+		root.ZIndex = 200
+		root.Parent = gui
+		splitIntroRoot = root
+
+		-- Left Blue Curtain Panel
+		local leftPanel = Instance.new("Frame")
+		leftPanel.Name = "LeftCurtain"
+		leftPanel.Size = UDim2.fromScale(0.5, 1)
+		leftPanel.Position = UDim2.fromScale(0, 0)
+		leftPanel.BackgroundTransparency = 1
+		leftPanel.BorderSizePixel = 0
+		leftPanel.ZIndex = 201
+		leftPanel.Parent = root
+		leftCurtain = leftPanel
+
+		local leftBg = Instance.new("Frame")
+		leftBg.Name = "BlueDiagonalBg"
+		leftBg.Size = UDim2.fromScale(1.6, 1.65)
+		leftBg.AnchorPoint = Vector2.new(1, 0.5)
+		leftBg.Position = UDim2.fromScale(1, 0.5)
+		leftBg.Rotation = 10
+		leftBg.BackgroundColor3 = Color3.new(1, 1, 1)
+		leftBg.BorderSizePixel = 0
+		leftBg.ZIndex = 201
+		leftBg.Parent = leftPanel
+		UIStyle.Gradient(leftBg, COLOR_BLUE_LEFT_TOP, COLOR_BLUE_LEFT_BOT, 110)
+
+		local playerVp = Instance.new("ViewportFrame")
+		playerVp.Name = "PlayerViewport"
+		playerVp.Size = UDim2.fromScale(0.76, 0.66)
+		playerVp.Position = UDim2.fromScale(0.46, 0.44)
+		playerVp.AnchorPoint = Vector2.new(0.5, 0.5)
+		playerVp.BackgroundTransparency = 1
+		playerVp.ZIndex = 204
+		playerVp.Parent = leftPanel
+		pcall(populatePlayerAvatarViewport, playerVp)
+
+		local playerLbl = Instance.new("TextLabel")
+		playerLbl.Name = "PlayerDisplayName"
+		playerLbl.Size = UDim2.new(0.84, 0, 0, 52)
+		playerLbl.Position = UDim2.new(0.06, 0, 1, -86)
+		playerLbl.BackgroundTransparency = 1
+		playerLbl.Font = Enum.Font.FredokaOne
+		playerLbl.TextScaled = true
+		playerLbl.TextColor3 = Color3.new(1, 1, 1)
+		playerLbl.TextXAlignment = Enum.TextXAlignment.Left
+		playerLbl.Text = playerName
+		playerLbl.ZIndex = 205
+		playerLbl.Parent = leftPanel
+		addTextStroke(playerLbl, 4)
+
+		-- Right Red Curtain Panel
+		local rightPanel = Instance.new("Frame")
+		rightPanel.Name = "RightCurtain"
+		rightPanel.Size = UDim2.fromScale(0.5, 1)
+		rightPanel.Position = UDim2.fromScale(0.5, 0)
+		rightPanel.BackgroundTransparency = 1
+		rightPanel.BorderSizePixel = 0
+		rightPanel.ZIndex = 202
+		rightPanel.Parent = root
+		rightCurtain = rightPanel
+
+		local rightBg = Instance.new("Frame")
+		rightBg.Name = "RedDiagonalBg"
+		rightBg.Size = UDim2.fromScale(1.6, 1.65)
+		rightBg.AnchorPoint = Vector2.new(0, 0.5)
+		rightBg.Position = UDim2.fromScale(0, 0.5)
+		rightBg.Rotation = 10
+		rightBg.BackgroundColor3 = Color3.new(1, 1, 1)
+		rightBg.BorderSizePixel = 0
+		rightBg.ZIndex = 202
+		rightBg.Parent = rightPanel
+		UIStyle.Gradient(rightBg, COLOR_RED_RIGHT_TOP, COLOR_RED_RIGHT_BOT, 110)
+
+		local bossVp = Instance.new("ViewportFrame")
+		bossVp.Name = "BossViewport"
+		bossVp.Size = UDim2.fromScale(0.76, 0.66)
+		bossVp.Position = UDim2.fromScale(0.54, 0.44)
+		bossVp.AnchorPoint = Vector2.new(0.5, 0.5)
+		bossVp.BackgroundTransparency = 1
+		bossVp.ZIndex = 204
+		bossVp.Parent = rightPanel
+		local bossTemplate = findBossTemplate(modelName)
+		if bossTemplate then
+			pcall(UIStyle.ShowModelInViewport, bossVp, bossTemplate, -22)
+		end
+
+		local bossLbl = Instance.new("TextLabel")
+		bossLbl.Name = "BossDisplayName"
+		bossLbl.Size = UDim2.new(0.84, 0, 0, 50)
+		bossLbl.Position = UDim2.new(0.94, 0, 1, -110)
+		bossLbl.AnchorPoint = Vector2.new(1, 0)
+		bossLbl.BackgroundTransparency = 1
+		bossLbl.Font = Enum.Font.FredokaOne
+		bossLbl.TextScaled = true
+		bossLbl.TextColor3 = Color3.new(1, 1, 1)
+		bossLbl.TextXAlignment = Enum.TextXAlignment.Right
+		bossLbl.Text = string.upper(bossName)
+		bossLbl.ZIndex = 205
+		bossLbl.Parent = rightPanel
+		addTextStroke(bossLbl, 4)
+
+		local recBadge = Instance.new("TextLabel")
+		recBadge.Name = "RecommendedBadge"
+		recBadge.Size = UDim2.fromOffset(250, 34)
+		recBadge.Position = UDim2.new(0.94, 0, 1, -54)
+		recBadge.AnchorPoint = Vector2.new(1, 0)
+		recBadge.BackgroundColor3 = Color3.new(1, 1, 1)
+		recBadge.Font = Enum.Font.FredokaOne
+		recBadge.TextSize = 18
+		recBadge.TextColor3 = Color3.fromRGB(38, 24, 6)
+		local hasRecPrefix = string.find(string.lower(recommendedText), "recommended", 1, true) ~= nil
+		recBadge.Text = if hasRecPrefix then recommendedText else ("Recommended " .. recommendedText)
+		recBadge.ZIndex = 205
+		recBadge.Parent = rightPanel
+		UIStyle.Corner(recBadge, 10)
+		UIStyle.Stroke(recBadge, 3, UIStyle.Colors.StrokeDark)
+		UIStyle.Gradient(recBadge, COLOR_GOLD, COLOR_GOLD_DARK, 90)
+
+		-- Center Angled White Slash Divider
+		local slash = Instance.new("Frame")
+		slash.Name = "CenterSlash"
+		slash.Size = UDim2.new(0, 12, 1.5, 0)
+		slash.Position = UDim2.fromScale(0.5, 0.5)
+		slash.AnchorPoint = Vector2.new(0.5, 0.5)
+		slash.Rotation = 10
+		slash.BackgroundColor3 = Color3.new(1, 1, 1)
+		slash.BorderSizePixel = 0
+		slash.ZIndex = 206
+		slash.Parent = root
+		UIStyle.Stroke(slash, 3, UIStyle.Colors.StrokeDark)
+		slashDivider = slash
+
+		-- Pulsing Gold VS Emblem
+		local vsLbl = Instance.new("TextLabel")
+		vsLbl.Name = "VsEmblem"
+		vsLbl.Size = UDim2.fromOffset(132, 110)
+		vsLbl.Position = UDim2.fromScale(0.5, 0.5)
+		vsLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+		vsLbl.BackgroundTransparency = 1
+		vsLbl.Font = Enum.Font.FredokaOne
+		vsLbl.TextScaled = true
+		vsLbl.TextColor3 = COLOR_GOLD
+		vsLbl.Text = "VS"
+		vsLbl.ZIndex = 208
+		vsLbl.Parent = root
+		vsBadgeStroke = addTextStroke(vsLbl, 6, UIStyle.Colors.StrokeDark)
+		vsBadgeLbl = vsLbl
+
+		local vsScale = Instance.new("UIScale")
+		vsScale.Scale = 1
+		vsScale.Parent = vsLbl
+
+		task.spawn(function()
+			while not destroyed and vsPulseToken == myPulseToken and vsLbl.Parent do
+				TweenService:Create(
+					vsScale,
+					TweenInfo.new(0.38, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+					{ Scale = 1.14 }
+				):Play()
+				task.wait(0.38)
+				if destroyed or vsPulseToken ~= myPulseToken or not vsLbl.Parent then
+					break
+				end
+				TweenService:Create(
+					vsScale,
+					TweenInfo.new(0.38, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+					{ Scale = 0.98 }
+				):Play()
+				task.wait(0.38)
+			end
+		end)
+
+		-- Click anywhere or Space to skip intro hold
+		local skipped = false
+		local function triggerSkip()
+			if skipped or destroyed then
 				return
 			end
-			flashFrame.BackgroundTransparency = 0.08
-			TweenService:Create(
-				flashFrame,
-				TweenInfo.new(flashStep, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ BackgroundTransparency = 1 }
-			):Play()
-			task.wait(flashStep * 2)
+			skipped = true
+			disconnectIntroInput()
+			onSkip()
 		end
 
-		if destroyed or not shutterTop.Parent or not shutterBottom.Parent then
-			return
-		end
+		local skipCatcher = Instance.new("TextButton")
+		skipCatcher.Name = "IntroSkipCatcher"
+		skipCatcher.Size = UDim2.fromScale(1, 1)
+		skipCatcher.BackgroundTransparency = 1
+		skipCatcher.Text = ""
+		skipCatcher.ZIndex = 210
+		skipCatcher.Parent = root
+		skipCatcher.Activated:Connect(triggerSkip)
 
-		shutterTop.Position = UDim2.fromScale(0, -0.52)
-		shutterBottom.Position = UDim2.fromScale(0, 1.0)
-
-		local tweenInfo = TweenInfo.new(shutterDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
-		TweenService:Create(shutterTop, tweenInfo, { Position = UDim2.fromScale(0, 0) }):Play()
-		TweenService:Create(shutterBottom, tweenInfo, { Position = UDim2.fromScale(0, 0.48) }):Play()
-		task.wait(shutterDuration)
+		introInputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed or destroyed then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.Space then
+				triggerSkip()
+			end
+		end)
 	end
 
-	function handle:PlayTransitionOut(duration: number?)
+	function handle:OpenCurtain(duration: number)
 		if destroyed then
 			return
 		end
-		local openDuration = math.max(0.1, duration or 0.35)
-		if not shutterTop.Parent or not shutterBottom.Parent then
-			return
+		disconnectIntroInput()
+		vsPulseToken += 1
+
+		local openDuration = math.max(0.15, duration)
+		local slideInfo = TweenInfo.new(openDuration, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		local fadeInfo = TweenInfo.new(math.min(0.22, openDuration * 0.6), Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+		if leftCurtain and leftCurtain.Parent then
+			TweenService:Create(leftCurtain, slideInfo, {
+				Position = UDim2.fromScale(-1.1, 0),
+			}):Play()
+		end
+		if rightCurtain and rightCurtain.Parent then
+			TweenService:Create(rightCurtain, slideInfo, {
+				Position = UDim2.fromScale(1.15, 0),
+			}):Play()
+		end
+		if slashDivider and slashDivider.Parent then
+			TweenService:Create(slashDivider, fadeInfo, {
+				BackgroundTransparency = 1,
+			}):Play()
+			local slashStroke = slashDivider:FindFirstChildOfClass("UIStroke")
+			if slashStroke then
+				TweenService:Create(slashStroke, fadeInfo, { Transparency = 1 }):Play()
+			end
+		end
+		if vsBadgeLbl and vsBadgeLbl.Parent then
+			TweenService:Create(vsBadgeLbl, fadeInfo, {
+				TextTransparency = 1,
+			}):Play()
+			local sc = vsBadgeLbl:FindFirstChildOfClass("UIScale")
+			if sc then
+				TweenService:Create(sc, fadeInfo, { Scale = 1.4 }):Play()
+			end
+		end
+		if vsBadgeStroke and vsBadgeStroke.Parent then
+			TweenService:Create(vsBadgeStroke, fadeInfo, {
+				Transparency = 1,
+			}):Play()
 		end
 
-		local tweenInfo = TweenInfo.new(openDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-		TweenService:Create(shutterTop, tweenInfo, { Position = UDim2.fromScale(0, -0.52) }):Play()
-		TweenService:Create(shutterBottom, tweenInfo, { Position = UDim2.fromScale(0, 1.0) }):Play()
-		task.wait(openDuration)
+		local rootToClean = splitIntroRoot
+		splitIntroRoot = nil
+		leftCurtain = nil
+		rightCurtain = nil
+		slashDivider = nil
+		vsBadgeLbl = nil
+		vsBadgeStroke = nil
+
+		if rootToClean then
+			task.delay(openDuration + 0.06, function()
+				if rootToClean.Parent then
+					rootToClean:Destroy()
+				end
+			end)
+		end
 	end
 
+	-- 2. Top VS HP Bar HUD (anchored at Y = 64px below Roblox topbar inset)
+	function handle:ShowBattleHud(
+		playerName: string,
+		playerMaxHp: number,
+		bossName: string,
+		bossMaxHp: number
+	)
+		if destroyed then
+			return
+		end
+		clearEndCards()
+
+		if battleHudRoot then
+			battleHudRoot:Destroy()
+			battleHudRoot = nil
+		end
+
+		local root = Instance.new("Frame")
+		root.Name = "TopVsBattleHud"
+		root.Size = UDim2.new(0, 680, 0, 56)
+		root.Position = UDim2.new(0.5, 0, 0, 64)
+		root.AnchorPoint = Vector2.new(0.5, 0)
+		root.BackgroundTransparency = 1
+		root.ZIndex = 20
+		root.Parent = gui
+		battleHudRoot = root
+
+		local function buildSideBar(
+			name: string,
+			displayName: string,
+			posX: number,
+			alignRight: boolean,
+			fillColor: Color3,
+			maxHp: number
+		): (Frame, Frame, TextLabel)
+			local side = Instance.new("Frame")
+			side.Name = name
+			side.Size = UDim2.new(0.43, 0, 1, 0)
+			side.Position = UDim2.fromScale(posX, 0)
+			side.BackgroundTransparency = 1
+			side.ZIndex = 21
+			side.Parent = root
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Name = "NameLabel"
+			nameLbl.Size = UDim2.new(1, 0, 0, 22)
+			nameLbl.Position = UDim2.fromOffset(0, 0)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Font = Enum.Font.FredokaOne
+			nameLbl.TextSize = 19
+			nameLbl.TextColor3 = Color3.new(1, 1, 1)
+			nameLbl.TextXAlignment = if alignRight then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.Text = displayName
+			nameLbl.ZIndex = 22
+			nameLbl.Parent = side
+			addTextStroke(nameLbl, 2.5)
+
+			local track = Instance.new("Frame")
+			track.Name = "HpTrack"
+			track.Size = UDim2.new(1, 0, 0, 28)
+			track.Position = UDim2.fromOffset(0, 26)
+			track.BackgroundColor3 = COLOR_NAVY_DARK
+			track.BorderSizePixel = 0
+			track.ClipsDescendants = true
+			track.ZIndex = 21
+			track.Parent = side
+			UIStyle.Corner(track, 8)
+			UIStyle.Stroke(track, 3, UIStyle.Colors.StrokeDark)
+
+			local trail = Instance.new("Frame")
+			trail.Name = "HpTrail"
+			trail.Size = UDim2.fromScale(1, 1)
+			trail.BackgroundColor3 = Color3.new(1, 1, 1)
+			trail.BorderSizePixel = 0
+			trail.ZIndex = 22
+			trail.Parent = track
+			UIStyle.Corner(trail, 7)
+
+			local fill = Instance.new("Frame")
+			fill.Name = "HpFill"
+			fill.Size = UDim2.fromScale(1, 1)
+			fill.BackgroundColor3 = fillColor
+			fill.BorderSizePixel = 0
+			fill.ZIndex = 23
+			fill.Parent = track
+			UIStyle.Corner(fill, 7)
+
+			local safeMax = math.max(1, math.floor(maxHp + 0.5))
+			local hpLbl = Instance.new("TextLabel")
+			hpLbl.Name = "HpValue"
+			hpLbl.Size = UDim2.fromScale(1, 1)
+			hpLbl.BackgroundTransparency = 1
+			hpLbl.Font = Enum.Font.FredokaOne
+			hpLbl.TextSize = 16
+			hpLbl.TextColor3 = Color3.new(1, 1, 1)
+			hpLbl.Text = string.format("%d / %d", safeMax, safeMax)
+			hpLbl.ZIndex = 25
+			hpLbl.Parent = track
+			addTextStroke(hpLbl, 2)
+
+			return fill, trail, hpLbl
+		end
+
+		playerHpFill, playerHpTrail, playerHpText = buildSideBar(
+			"PlayerHpSide",
+			playerName,
+			0,
+			false,
+			COLOR_HP_GREEN,
+			playerMaxHp
+		)
+		lastPlayerFrac = 1
+		playerTrailToken += 1
+
+		-- Center gold VS
+		local vsCenter = Instance.new("TextLabel")
+		vsCenter.Name = "HudVsLabel"
+		vsCenter.Size = UDim2.fromOffset(68, 44)
+		vsCenter.Position = UDim2.new(0.5, 0, 0, 14)
+		vsCenter.AnchorPoint = Vector2.new(0.5, 0)
+		vsCenter.BackgroundTransparency = 1
+		vsCenter.Font = Enum.Font.FredokaOne
+		vsCenter.TextScaled = true
+		vsCenter.TextColor3 = COLOR_GOLD
+		vsCenter.Text = "VS"
+		vsCenter.ZIndex = 24
+		vsCenter.Parent = root
+		addTextStroke(vsCenter, 3.5)
+
+		bossHpFill, bossHpTrail, bossHpText = buildSideBar(
+			"BossHpSide",
+			string.upper(bossName),
+			0.57,
+			true,
+			COLOR_HP_RED,
+			bossMaxHp
+		)
+		lastBossFrac = 1
+		bossTrailToken += 1
+	end
+
+	function handle:SetPlayerHp(current: number, maxHp: number)
+		if destroyed or not playerHpFill or not playerHpFill.Parent then
+			return
+		end
+		local safeMax = math.max(1, math.floor(maxHp + 0.5))
+		local safeCur = math.clamp(math.floor(current + 0.5), 0, safeMax)
+		local frac = safeCur / safeMax
+
+		if playerHpText and playerHpText.Parent then
+			playerHpText.Text = string.format("%d / %d", safeCur, safeMax)
+		end
+
+		TweenService:Create(
+			playerHpFill,
+			TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(frac, 1) }
+		):Play()
+
+		playerTrailToken += 1
+		local myToken = playerTrailToken
+		if playerHpTrail and playerHpTrail.Parent then
+			if frac >= lastPlayerFrac then
+				playerHpTrail.Size = UDim2.fromScale(frac, 1)
+			else
+				task.delay(0.22, function()
+					if destroyed or myToken ~= playerTrailToken or not playerHpTrail or not playerHpTrail.Parent then
+						return
+					end
+					TweenService:Create(
+						playerHpTrail,
+						TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Size = UDim2.fromScale(frac, 1) }
+					):Play()
+				end)
+			end
+		end
+		lastPlayerFrac = frac
+	end
+
+	function handle:SetBossHp(current: number, maxHp: number)
+		if destroyed or not bossHpFill or not bossHpFill.Parent then
+			return
+		end
+		local safeMax = math.max(1, math.floor(maxHp + 0.5))
+		local safeCur = math.clamp(math.floor(current + 0.5), 0, safeMax)
+		local frac = safeCur / safeMax
+
+		if bossHpText and bossHpText.Parent then
+			bossHpText.Text = string.format("%d / %d", safeCur, safeMax)
+		end
+
+		TweenService:Create(
+			bossHpFill,
+			TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(frac, 1) }
+		):Play()
+
+		bossTrailToken += 1
+		local myToken = bossTrailToken
+		if bossHpTrail and bossHpTrail.Parent then
+			if frac >= lastBossFrac then
+				bossHpTrail.Size = UDim2.fromScale(frac, 1)
+			else
+				task.delay(0.22, function()
+					if destroyed or myToken ~= bossTrailToken or not bossHpTrail or not bossHpTrail.Parent then
+						return
+					end
+					TweenService:Create(
+						bossHpTrail,
+						TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Size = UDim2.fromScale(frac, 1) }
+					):Play()
+				end)
+			end
+		end
+		lastBossFrac = frac
+	end
+
+	-- 3. Vertical Moving Timing Bar (Right-Center)
+	function handle:ShowTimingBar(onLock: () -> ())
+		if destroyed then
+			return
+		end
+		handle:HideTimingBar()
+		handle:HideBonusRing()
+
+		local locked = false
+		local function triggerLock()
+			if locked or destroyed then
+				return
+			end
+			locked = true
+			disconnectTimingInput()
+			onLock()
+		end
+
+		local catcher = Instance.new("TextButton")
+		catcher.Name = "TimingClickCatcher"
+		catcher.Size = UDim2.fromScale(1, 1)
+		catcher.BackgroundTransparency = 1
+		catcher.Text = ""
+		catcher.ZIndex = 28
+		catcher.Parent = gui
+		catcher.Activated:Connect(triggerLock)
+		timingClickCatcher = catcher
+
+		local root = Instance.new("Frame")
+		root.Name = "VerticalTimingBar"
+		root.Size = UDim2.fromOffset(180, TIMING_BAR_HEIGHT + 54)
+		root.Position = UDim2.new(1, -110, 0.52, 0)
+		root.AnchorPoint = Vector2.new(0.5, 0.5)
+		root.BackgroundTransparency = 1
+		root.ZIndex = 30
+		root.Parent = gui
+		timingBarRoot = root
+
+		local pill = Instance.new("Frame")
+		pill.Name = "MeterPill"
+		pill.Size = UDim2.new(0, 54, 0, TIMING_BAR_HEIGHT)
+		pill.Position = UDim2.new(0.5, 0, 0, 0)
+		pill.AnchorPoint = Vector2.new(0.5, 0)
+		pill.BackgroundColor3 = COLOR_NAVY_DARK
+		pill.BorderSizePixel = 0
+		pill.ClipsDescendants = true
+		pill.ZIndex = 31
+		pill.Parent = root
+		UIStyle.Corner(pill, 27)
+		UIStyle.Stroke(pill, 4, UIStyle.Colors.StrokeDark)
+
+		local segCount = #TIMING_SEGMENTS
+		for idx, segColor in ipairs(TIMING_SEGMENTS) do
+			local seg = Instance.new("Frame")
+			seg.Name = "Segment_" .. tostring(idx)
+			seg.Size = UDim2.fromScale(1, 1 / segCount + 0.005)
+			seg.Position = UDim2.fromScale(0, (idx - 1) / segCount)
+			seg.BackgroundColor3 = segColor
+			seg.BorderSizePixel = 0
+			seg.ZIndex = 32
+			seg.Parent = pill
+		end
+
+		-- Subtle sweet-spot line at top 15% (barPos = 0.85)
+		local sweetLine = Instance.new("Frame")
+		sweetLine.Name = "SweetSpotLine"
+		sweetLine.Size = UDim2.new(1, 0, 0, 3)
+		sweetLine.Position = UDim2.fromScale(0, 0.15)
+		sweetLine.BackgroundColor3 = Color3.new(1, 1, 1)
+		sweetLine.BackgroundTransparency = 0.25
+		sweetLine.BorderSizePixel = 0
+		sweetLine.ZIndex = 33
+		sweetLine.Parent = pill
+
+		-- White horizontal cursor pill
+		local cursor = Instance.new("Frame")
+		cursor.Name = "TimingCursor"
+		cursor.Size = UDim2.new(0, 74, 0, 18)
+		cursor.Position = UDim2.new(0.5, 0, 0, TIMING_BAR_HEIGHT * 0.5)
+		cursor.AnchorPoint = Vector2.new(0.5, 0.5)
+		cursor.BackgroundColor3 = Color3.new(1, 1, 1)
+		cursor.BorderSizePixel = 0
+		cursor.ZIndex = 35
+		cursor.Parent = root
+		UIStyle.Corner(cursor, 9)
+		UIStyle.Stroke(cursor, 3, UIStyle.Colors.StrokeDark)
+		timingCursor = cursor
+
+		-- Floating live damage preview beside cursor
+		local preview = Instance.new("TextLabel")
+		preview.Name = "PreviewDamage"
+		preview.Size = UDim2.fromOffset(110, 34)
+		preview.Position = UDim2.new(0.5, -46, 0, TIMING_BAR_HEIGHT * 0.5)
+		preview.AnchorPoint = Vector2.new(1, 0.5)
+		preview.BackgroundTransparency = 1
+		preview.Font = Enum.Font.FredokaOne
+		preview.TextSize = 26
+		preview.TextColor3 = COLOR_GOLD
+		preview.TextXAlignment = Enum.TextXAlignment.Right
+		preview.Text = "+0"
+		preview.ZIndex = 35
+		preview.Parent = root
+		addTextStroke(preview, 3)
+		timingPreviewLbl = preview
+
+		-- Prompt below meter
+		local prompt = Instance.new("TextLabel")
+		prompt.Name = "TapPrompt"
+		prompt.Size = UDim2.fromOffset(190, 36)
+		prompt.Position = UDim2.new(0.5, 0, 0, TIMING_BAR_HEIGHT + 12)
+		prompt.AnchorPoint = Vector2.new(0.5, 0)
+		prompt.BackgroundTransparency = 1
+		prompt.Font = Enum.Font.FredokaOne
+		prompt.TextSize = 22
+		prompt.TextColor3 = Color3.new(1, 1, 1)
+		prompt.Text = "TAP TO ATTACK!"
+		prompt.ZIndex = 35
+		prompt.Parent = root
+		addTextStroke(prompt, 3)
+
+		timingInputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed or destroyed then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.Space then
+				triggerLock()
+			end
+		end)
+	end
+
+	function handle:UpdateTimingBar(barPos: number, previewDamage: number)
+		if destroyed then
+			return
+		end
+		local clamped = math.clamp(barPos, 0, 1)
+		local yPx = math.clamp((1 - clamped) * TIMING_BAR_HEIGHT, 9, TIMING_BAR_HEIGHT - 9)
+
+		if timingCursor and timingCursor.Parent then
+			timingCursor.Position = UDim2.new(0.5, 0, 0, yPx)
+		end
+		if timingPreviewLbl and timingPreviewLbl.Parent then
+			timingPreviewLbl.Position = UDim2.new(0.5, -46, 0, yPx)
+			timingPreviewLbl.Text = string.format("+%d", math.max(0, math.floor(previewDamage + 0.5)))
+			timingPreviewLbl.TextColor3 = previewColorForBarPos(clamped)
+		end
+	end
+
+	function handle:HideTimingBar()
+		disconnectTimingInput()
+		if timingClickCatcher then
+			timingClickCatcher:Destroy()
+			timingClickCatcher = nil
+		end
+		if timingBarRoot then
+			timingBarRoot:Destroy()
+			timingBarRoot = nil
+		end
+		timingCursor = nil
+		timingPreviewLbl = nil
+	end
+
+	-- 4. Circular Bonus Timing Ring (Right-Center + Bottom STRIKE! Button)
+	function handle:ShowBonusRing(targetDeg: number, onStrike: () -> ())
+		if destroyed then
+			return
+		end
+		handle:HideTimingBar()
+		handle:HideBonusRing()
+
+		local struck = false
+		local function triggerStrike()
+			if struck or destroyed then
+				return
+			end
+			struck = true
+			disconnectBonusInput()
+			onStrike()
+		end
+
+		local catcher = Instance.new("TextButton")
+		catcher.Name = "BonusClickCatcher"
+		catcher.Size = UDim2.fromScale(1, 1)
+		catcher.BackgroundTransparency = 1
+		catcher.Text = ""
+		catcher.ZIndex = 28
+		catcher.Parent = gui
+		catcher.Activated:Connect(triggerStrike)
+		bonusClickCatcher = catcher
+
+		local root = Instance.new("Frame")
+		root.Name = "CircularBonusRing"
+		root.Size = UDim2.fromOffset(176, 206)
+		root.Position = UDim2.new(1, -135, 0.52, 0)
+		root.AnchorPoint = Vector2.new(0.5, 0.5)
+		root.BackgroundTransparency = 1
+		root.ZIndex = 30
+		root.Parent = gui
+		bonusRingRoot = root
+
+		-- Outer dark circular track (148x148)
+		local ringOuter = Instance.new("Frame")
+		ringOuter.Name = "RingOuter"
+		ringOuter.Size = UDim2.fromOffset(148, 148)
+		ringOuter.Position = UDim2.new(0.5, 0, 0, 0)
+		ringOuter.AnchorPoint = Vector2.new(0.5, 0)
+		ringOuter.BackgroundColor3 = Color3.fromRGB(22, 26, 40)
+		ringOuter.BorderSizePixel = 0
+		ringOuter.ZIndex = 31
+		ringOuter.Parent = root
+		UIStyle.Corner(ringOuter, 0, 1)
+		UIStyle.Stroke(ringOuter, 5, UIStyle.Colors.StrokeDark)
+
+		-- Perimeter target zone ticks around targetDeg:
+		-- Outer white zone (±28°) and bright gold center zone (±12°)
+		local function addRingTick(angleDeg: number, widthPx: number, heightPx: number, color: Color3, zIdx: number)
+			local holder = Instance.new("Frame")
+			holder.Size = UDim2.fromScale(1, 1)
+			holder.Position = UDim2.fromScale(0.5, 0.5)
+			holder.AnchorPoint = Vector2.new(0.5, 0.5)
+			holder.BackgroundTransparency = 1
+			holder.Rotation = angleDeg
+			holder.ZIndex = zIdx
+			holder.Parent = ringOuter
+
+			local tick = Instance.new("Frame")
+			tick.Size = UDim2.fromOffset(widthPx, heightPx)
+			tick.Position = UDim2.new(0.5, 0, 0, 3)
+			tick.AnchorPoint = Vector2.new(0.5, 0)
+			tick.BackgroundColor3 = color
+			tick.BorderSizePixel = 0
+			tick.ZIndex = zIdx
+			tick.Parent = holder
+			UIStyle.Corner(tick, 3)
+		end
+
+		for _, offset in ipairs({ -28, -22, -16, 16, 22, 28 }) do
+			addRingTick(targetDeg + offset, 8, 24, COLOR_BORDER_WHITE, 32)
+		end
+		for _, offset in ipairs({ -11, -5.5, 0, 5.5, 11 }) do
+			addRingTick(targetDeg + offset, 9, 26, COLOR_GOLD, 33)
+		end
+
+		-- Inner dark circle cutout
+		local ringInner = Instance.new("Frame")
+		ringInner.Name = "RingInner"
+		ringInner.Size = UDim2.fromOffset(90, 90)
+		ringInner.Position = UDim2.fromScale(0.5, 0.5)
+		ringInner.AnchorPoint = Vector2.new(0.5, 0.5)
+		ringInner.BackgroundColor3 = COLOR_NAVY_DARK
+		ringInner.BorderSizePixel = 0
+		ringInner.ZIndex = 34
+		ringInner.Parent = ringOuter
+		UIStyle.Corner(ringInner, 0, 1)
+		UIStyle.Stroke(ringInner, 3, Color3.fromRGB(62, 72, 102))
+
+		-- Stylized center impact emblem
+		local centerIcon = Instance.new("TextLabel")
+		centerIcon.Name = "CenterEmblem"
+		centerIcon.Size = UDim2.fromScale(0.7, 0.7)
+		centerIcon.Position = UDim2.fromScale(0.5, 0.5)
+		centerIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		centerIcon.BackgroundTransparency = 1
+		centerIcon.Font = Enum.Font.FredokaOne
+		centerIcon.TextScaled = true
+		centerIcon.TextColor3 = COLOR_GOLD
+		centerIcon.Text = "★"
+		centerIcon.ZIndex = 35
+		centerIcon.Parent = ringInner
+		addTextStroke(centerIcon, 2.5)
+
+		-- Rotating white pointer needle
+		local needleHolder = Instance.new("Frame")
+		needleHolder.Name = "NeedleHolder"
+		needleHolder.Size = UDim2.fromScale(1, 1)
+		needleHolder.Position = UDim2.fromScale(0.5, 0.5)
+		needleHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+		needleHolder.BackgroundTransparency = 1
+		needleHolder.Rotation = 0
+		needleHolder.ZIndex = 36
+		needleHolder.Parent = ringOuter
+		bonusNeedleHolder = needleHolder
+
+		local needleBar = Instance.new("Frame")
+		needleBar.Name = "NeedlePointer"
+		needleBar.Size = UDim2.fromOffset(8, 34)
+		needleBar.Position = UDim2.new(0.5, 0, 0, -5)
+		needleBar.AnchorPoint = Vector2.new(0.5, 0)
+		needleBar.BackgroundColor3 = Color3.new(1, 1, 1)
+		needleBar.BorderSizePixel = 0
+		needleBar.ZIndex = 37
+		needleBar.Parent = needleHolder
+		UIStyle.Corner(needleBar, 4)
+		UIStyle.Stroke(needleBar, 2.5, UIStyle.Colors.StrokeDark)
+
+		-- Countdown bar underneath
+		local timerTrack = Instance.new("Frame")
+		timerTrack.Name = "CountdownTrack"
+		timerTrack.Size = UDim2.fromOffset(148, 16)
+		timerTrack.Position = UDim2.new(0.5, 0, 0, 158)
+		timerTrack.AnchorPoint = Vector2.new(0.5, 0)
+		timerTrack.BackgroundColor3 = COLOR_NAVY_DARK
+		timerTrack.BorderSizePixel = 0
+		timerTrack.ClipsDescendants = true
+		timerTrack.ZIndex = 32
+		timerTrack.Parent = root
+		UIStyle.Corner(timerTrack, 8)
+		UIStyle.Stroke(timerTrack, 2.5, UIStyle.Colors.StrokeDark)
+
+		local timerFill = Instance.new("Frame")
+		timerFill.Name = "CountdownFill"
+		timerFill.Size = UDim2.fromScale(1, 1)
+		timerFill.BackgroundColor3 = COLOR_TIMER_ORANGE
+		timerFill.BorderSizePixel = 0
+		timerFill.ZIndex = 33
+		timerFill.Parent = timerTrack
+		UIStyle.Corner(timerFill, 7)
+		bonusTimerFill = timerFill
+
+		local timerLbl = Instance.new("TextLabel")
+		timerLbl.Name = "CountdownLabel"
+		timerLbl.Size = UDim2.fromOffset(148, 24)
+		timerLbl.Position = UDim2.new(0.5, 0, 0, 178)
+		timerLbl.AnchorPoint = Vector2.new(0.5, 0)
+		timerLbl.BackgroundTransparency = 1
+		timerLbl.Font = Enum.Font.FredokaOne
+		timerLbl.TextSize = 18
+		timerLbl.TextColor3 = COLOR_GOLD
+		timerLbl.Text = "1.6s"
+		timerLbl.ZIndex = 33
+		timerLbl.Parent = root
+		addTextStroke(timerLbl, 2.5)
+		bonusTimerLbl = timerLbl
+
+		-- Bottom-center green STRIKE! button
+		local strikeBtn = Instance.new("TextButton")
+		strikeBtn.Name = "StrikeButton"
+		strikeBtn.Size = UDim2.new(0, 220, 0, 64)
+		strikeBtn.Position = UDim2.new(0.5, 0, 1, -86)
+		strikeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+		strikeBtn.BackgroundColor3 = Color3.new(1, 1, 1)
+		strikeBtn.AutoButtonColor = false
+		strikeBtn.Font = Enum.Font.FredokaOne
+		strikeBtn.TextSize = 32
+		strikeBtn.TextColor3 = Color3.new(1, 1, 1)
+		strikeBtn.Text = "STRIKE!"
+		strikeBtn.ZIndex = 35
+		strikeBtn.Parent = gui
+		UIStyle.Corner(strikeBtn, 16)
+		UIStyle.Stroke(strikeBtn, 4, UIStyle.Colors.StrokeDark)
+		UIStyle.Gradient(strikeBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
+		addTextStroke(strikeBtn, 3)
+		strikeBtn.Activated:Connect(triggerStrike)
+		bonusStrikeBtn = strikeBtn
+
+		bonusInputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed or destroyed then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.Space then
+				triggerStrike()
+			end
+		end)
+	end
+
+	function handle:UpdateBonusRing(needleDeg: number, remainingSec: number, maxSec: number)
+		if destroyed then
+			return
+		end
+		if bonusNeedleHolder and bonusNeedleHolder.Parent then
+			bonusNeedleHolder.Rotation = needleDeg
+		end
+		local safeMax = math.max(0.01, maxSec)
+		local frac = math.clamp(remainingSec / safeMax, 0, 1)
+		if bonusTimerFill and bonusTimerFill.Parent then
+			bonusTimerFill.Size = UDim2.fromScale(frac, 1)
+		end
+		if bonusTimerLbl and bonusTimerLbl.Parent then
+			bonusTimerLbl.Text = string.format("%.1fs", math.max(0, remainingSec))
+		end
+	end
+
+	function handle:HideBonusRing()
+		disconnectBonusInput()
+		if bonusClickCatcher then
+			bonusClickCatcher:Destroy()
+			bonusClickCatcher = nil
+		end
+		if bonusRingRoot then
+			bonusRingRoot:Destroy()
+			bonusRingRoot = nil
+		end
+		if bonusStrikeBtn then
+			bonusStrikeBtn:Destroy()
+			bonusStrikeBtn = nil
+		end
+		bonusNeedleHolder = nil
+		bonusTimerFill = nil
+		bonusTimerLbl = nil
+	end
+
+	-- 5. Floating Hit / Bonus Popups
+	function handle:SpawnHitPopup(text: string, color: Color3?, isBig: boolean?)
+		if destroyed or not gui.Parent then
+			return
+		end
+		local big = isBig == true
+		local jitterX = (math.random() - 0.5) * 0.14
+		local jitterY = (math.random() - 0.5) * 0.06
+		local startX = 0.5 + jitterX
+		local startY = (if big then 0.34 else 0.40) + jitterY
+
+		local popup = Instance.new("TextLabel")
+		popup.Name = "HitPopup"
+		popup.Size = if big then UDim2.fromOffset(360, 62) else UDim2.fromOffset(260, 46)
+		popup.AnchorPoint = Vector2.new(0.5, 0.5)
+		popup.Position = UDim2.fromScale(startX, startY)
+		popup.BackgroundTransparency = 1
+		popup.Font = Enum.Font.FredokaOne
+		popup.TextSize = if big then 44 else 30
+		popup.TextColor3 = color or COLOR_GOLD
+		popup.Text = text
+		popup.ZIndex = 40
+		popup.Parent = gui
+
+		local stroke = addTextStroke(popup, if big then 4 else 3)
+
+		if big then
+			local sc = Instance.new("UIScale")
+			sc.Scale = 0.65
+			sc.Parent = popup
+			TweenService:Create(
+				sc,
+				TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1.05 }
+			):Play()
+		end
+
+		local lifetime = if big then 0.8 else 0.6
+		local tweenInfo = TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(popup, tweenInfo, {
+			Position = UDim2.fromScale(startX, startY - (if big then 0.11 else 0.09)),
+			TextTransparency = 1,
+		}):Play()
+		TweenService:Create(stroke, tweenInfo, {
+			Transparency = 1,
+		}):Play()
+
+		task.delay(lifetime + 0.02, function()
+			if popup.Parent then
+				popup:Destroy()
+			end
+		end)
+	end
+
+	-- 6. Red Danger Vignette
+	function handle:SetDangerVignette(alpha: number)
+		if destroyed or not vignette.Parent then
+			return
+		end
+		vignette.BackgroundTransparency = 1 - math.clamp(alpha, 0, 0.4)
+	end
+
+	-- 7. Skip Button
 	function handle:ShowSkipButton(onSkip: () -> ())
 		if destroyed then
 			return
@@ -265,13 +1288,13 @@ function GuardianClashUI.Create(): ClashUIHandle
 		local btn = Instance.new("TextButton")
 		btn.Name = "SkipButton"
 		btn.Size = UDim2.fromOffset(120, 42)
-		btn.Position = UDim2.new(1, -140, 0, 24)
+		btn.Position = UDim2.new(1, -140, 0, 64)
 		btn.BackgroundColor3 = Color3.fromRGB(36, 42, 64)
 		btn.TextColor3 = Color3.new(1, 1, 1)
 		btn.Font = Enum.Font.FredokaOne
 		btn.TextSize = 20
 		btn.Text = "SKIP >>"
-		btn.ZIndex = 25
+		btn.ZIndex = 220
 		btn.Parent = gui
 		UIStyle.Corner(btn, 10)
 		UIStyle.Stroke(btn, 2.5, COLOR_BORDER_WHITE)
@@ -286,454 +1309,37 @@ function GuardianClashUI.Create(): ClashUIHandle
 		end
 	end
 
-	function handle:ShowIntroBanner(guardianName: string, onSkip: () -> (), powerText: string?)
-		if destroyed then
-			return
-		end
-		handle:HideIntroBanner()
-		if battleHudRoot then
-			battleHudRoot.Visible = false
-		end
-
-		local banner = Instance.new("TextLabel")
-		banner.Name = "IntroBanner"
-		banner.Size = UDim2.new(0.7, 0, 0, 64)
-		banner.Position = UDim2.new(0.15, 0, 0.12, 0)
-		banner.BackgroundColor3 = COLOR_NAVY_BG
-		banner.BackgroundTransparency = 0.12
-		banner.TextColor3 = COLOR_GOLD
-		banner.Font = Enum.Font.FredokaOne
-		banner.TextScaled = true
-		banner.Text = string.format("%s BLOCKS THE PATH!", string.upper(guardianName))
-		banner.ZIndex = 18
-		banner.Parent = gui
-		UIStyle.Corner(banner, 14)
-		UIStyle.Stroke(banner, 3, COLOR_BORDER_WHITE)
-		introBanner = banner
-
-		local subBadge = Instance.new("TextLabel")
-		subBadge.Name = "IntroSubBadge"
-		subBadge.Size = UDim2.new(0.38, 0, 0, 34)
-		subBadge.Position = UDim2.new(0.31, 0, 0.12, 74)
-		subBadge.BackgroundColor3 = Color3.fromRGB(30, 36, 56)
-		subBadge.BackgroundTransparency = 0.12
-		subBadge.TextColor3 = Color3.fromRGB(255, 240, 180)
-		subBadge.Font = Enum.Font.FredokaOne
-		subBadge.TextScaled = true
-		subBadge.Text = if powerText and #powerText > 0 then string.format("PWR %s", powerText) else "GUARDIAN CLASH!"
-		subBadge.ZIndex = 18
-		subBadge.Parent = gui
-		UIStyle.Corner(subBadge, 10)
-		UIStyle.Stroke(subBadge, 2, COLOR_GOLD)
-		introSubBadge = subBadge
-
-		handle:ShowSkipButton(onSkip)
-	end
-
-	function handle:HideIntroBanner()
-		if introBanner then
-			introBanner:Destroy()
-			introBanner = nil
-		end
-		if introSubBadge then
-			introSubBadge:Destroy()
-			introSubBadge = nil
-		end
-		handle:HideSkipButton()
-	end
-
-	function handle:ShowBattleHud(
+	-- 8. Surf Buddy Reward Card
+	function handle:ShowRewardCard(
 		bossName: string,
-		bossPowerText: string,
-		playerPowerText: string,
-		buddyCount: number,
-		onTap: () -> ()
+		buffText: string,
+		autoEquipped: boolean,
+		onContinue: () -> ()
 	)
 		if destroyed then
 			return
 		end
-		handle:HideIntroBanner()
+		handle:HideTimingBar()
+		handle:HideBonusRing()
 		clearEndCards()
-		disconnectInput()
-
 		if battleHudRoot then
-			battleHudRoot:Destroy()
-			battleHudRoot = nil
+			battleHudRoot.Visible = false
 		end
-
-		local root = Instance.new("Frame")
-		root.Name = "BattleHudRoot"
-		root.Size = UDim2.fromScale(1, 1)
-		root.BackgroundTransparency = 1
-		root.ZIndex = 10
-		root.Parent = gui
-		battleHudRoot = root
-
-		-- 1. Boss Nameplate & HP Card (top-left)
-		local bossCard = Instance.new("Frame")
-		bossCard.Name = "BossCard"
-		bossCard.Size = UDim2.fromOffset(310, 82)
-		bossCard.Position = UDim2.new(-0.35, 0, 0.06, 0)
-		bossCard.BackgroundColor3 = COLOR_NAVY_BG
-		bossCard.BackgroundTransparency = 0.06
-		bossCard.BorderSizePixel = 0
-		bossCard.ZIndex = 11
-		bossCard.Parent = root
-		UIStyle.Corner(bossCard, 14)
-		UIStyle.Stroke(bossCard, 3, COLOR_BORDER_WHITE)
-
-		local bossNameLbl = Instance.new("TextLabel")
-		bossNameLbl.Name = "BossName"
-		bossNameLbl.Size = UDim2.new(0.62, 0, 0, 28)
-		bossNameLbl.Position = UDim2.fromOffset(14, 10)
-		bossNameLbl.BackgroundTransparency = 1
-		bossNameLbl.Font = Enum.Font.FredokaOne
-		bossNameLbl.TextSize = 21
-		bossNameLbl.TextColor3 = Color3.new(1, 1, 1)
-		bossNameLbl.TextXAlignment = Enum.TextXAlignment.Left
-		bossNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		bossNameLbl.Text = string.upper(bossName)
-		bossNameLbl.ZIndex = 12
-		bossNameLbl.Parent = bossCard
-
-		local bossPwrPill = Instance.new("TextLabel")
-		bossPwrPill.Name = "BossPowerPill"
-		bossPwrPill.Size = UDim2.fromOffset(96, 24)
-		bossPwrPill.Position = UDim2.new(1, -12, 0, 12)
-		bossPwrPill.AnchorPoint = Vector2.new(1, 0)
-		bossPwrPill.BackgroundColor3 = COLOR_GOLD
-		bossPwrPill.TextColor3 = Color3.fromRGB(28, 22, 12)
-		bossPwrPill.Font = Enum.Font.FredokaOne
-		bossPwrPill.TextSize = 14
-		bossPwrPill.Text = string.format("PWR %s", bossPowerText)
-		bossPwrPill.ZIndex = 12
-		bossPwrPill.Parent = bossCard
-		UIStyle.Corner(bossPwrPill, 8)
-		UIStyle.Stroke(bossPwrPill, 2, Color3.fromRGB(45, 32, 10))
-
-		bossHpFill = createHpBar(bossCard, UDim2.fromOffset(14, 46), UDim2.new(1, -28, 0, 24), 12)
-
-		TweenService:Create(
-			bossCard,
-			TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Position = UDim2.new(0.04, 0, 0.06, 0) }
-		):Play()
-
-		-- 2. Player Nameplate & HP Card (lower-right above dialogue box)
-		local playerCard = Instance.new("Frame")
-		playerCard.Name = "PlayerCard"
-		playerCard.Size = UDim2.fromOffset(290, 82)
-		playerCard.AnchorPoint = Vector2.new(1, 1)
-		playerCard.Position = UDim2.new(1.35, 0, 0.72, 0)
-		playerCard.BackgroundColor3 = COLOR_NAVY_BG
-		playerCard.BackgroundTransparency = 0.06
-		playerCard.BorderSizePixel = 0
-		playerCard.ZIndex = 11
-		playerCard.Parent = root
-		UIStyle.Corner(playerCard, 14)
-		UIStyle.Stroke(playerCard, 3, COLOR_BORDER_WHITE)
-
-		local youNameLbl = Instance.new("TextLabel")
-		youNameLbl.Name = "PlayerName"
-		youNameLbl.Size = UDim2.new(0.32, 0, 0, 26)
-		youNameLbl.Position = UDim2.fromOffset(14, 8)
-		youNameLbl.BackgroundTransparency = 1
-		youNameLbl.Font = Enum.Font.FredokaOne
-		youNameLbl.TextSize = 21
-		youNameLbl.TextColor3 = Color3.new(1, 1, 1)
-		youNameLbl.TextXAlignment = Enum.TextXAlignment.Left
-		youNameLbl.Text = "YOU"
-		youNameLbl.ZIndex = 12
-		youNameLbl.Parent = playerCard
-
-		local playerPwrPill = Instance.new("TextLabel")
-		playerPwrPill.Name = "PlayerPowerPill"
-		playerPwrPill.Size = UDim2.fromOffset(96, 24)
-		playerPwrPill.Position = UDim2.new(1, -12, 0, 9)
-		playerPwrPill.AnchorPoint = Vector2.new(1, 0)
-		playerPwrPill.BackgroundColor3 = COLOR_PLAYER_PWR
-		playerPwrPill.TextColor3 = Color3.fromRGB(16, 36, 18)
-		playerPwrPill.Font = Enum.Font.FredokaOne
-		playerPwrPill.TextSize = 14
-		playerPwrPill.Text = string.format("PWR %s", playerPowerText)
-		playerPwrPill.ZIndex = 12
-		playerPwrPill.Parent = playerCard
-		UIStyle.Corner(playerPwrPill, 8)
-		UIStyle.Stroke(playerPwrPill, 2, Color3.fromRGB(18, 48, 22))
-
-		playerHpFill = createHpBar(playerCard, UDim2.fromOffset(14, 38), UDim2.new(1, -28, 0, 22), 12)
-
-		if buddyCount > 0 then
-			local buddyLbl = Instance.new("TextLabel")
-			buddyLbl.Name = "BuddyPips"
-			buddyLbl.Size = UDim2.new(1, -28, 0, 18)
-			buddyLbl.Position = UDim2.fromOffset(14, 60)
-			buddyLbl.BackgroundTransparency = 1
-			buddyLbl.Font = Enum.Font.FredokaOne
-			buddyLbl.TextSize = 14
-			buddyLbl.TextColor3 = COLOR_GOLD
-			buddyLbl.TextXAlignment = Enum.TextXAlignment.Right
-			buddyLbl.Text = string.format("★ %d %s", buddyCount, if buddyCount == 1 then "BUDDY" else "BUDDIES")
-			buddyLbl.ZIndex = 12
-			buddyLbl.Parent = playerCard
-		end
-
-		TweenService:Create(
-			playerCard,
-			TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Position = UDim2.new(0.96, 0, 0.72, 0) }
-		):Play()
-
-		-- 3. Bottom Pokémon Dialogue & ATTACK! Action Box
-		local bottomBox = Instance.new("Frame")
-		bottomBox.Name = "DialogueActionBox"
-		bottomBox.Size = UDim2.new(0.92, 0, 0, 108)
-		bottomBox.AnchorPoint = Vector2.new(0, 1)
-		bottomBox.Position = UDim2.new(0.04, 0, 1.2, 0)
-		bottomBox.BackgroundColor3 = COLOR_NAVY_BG
-		bottomBox.BackgroundTransparency = 0.05
-		bottomBox.BorderSizePixel = 0
-		bottomBox.ZIndex = 11
-		bottomBox.Parent = root
-		UIStyle.Corner(bottomBox, 16)
-		UIStyle.Stroke(bottomBox, 3.5, COLOR_BORDER_WHITE)
-
-		local dLbl = Instance.new("TextLabel")
-		dLbl.Name = "DialogueText"
-		dLbl.Size = UDim2.new(0.7, -20, 1, -20)
-		dLbl.Position = UDim2.fromOffset(18, 10)
-		dLbl.BackgroundTransparency = 1
-		dLbl.Font = Enum.Font.FredokaOne
-		dLbl.TextSize = 23
-		dLbl.TextColor3 = Color3.new(1, 1, 1)
-		dLbl.TextXAlignment = Enum.TextXAlignment.Left
-		dLbl.TextYAlignment = Enum.TextYAlignment.Center
-		dLbl.TextWrapped = true
-		dLbl.Text = string.format("Wild %s wants to clash! Tap ATTACK!", bossName)
-		dLbl.ZIndex = 12
-		dLbl.Parent = bottomBox
-		dialogueLbl = dLbl
-
-		local atkBtn = Instance.new("TextButton")
-		atkBtn.Name = "AttackButton"
-		atkBtn.Size = UDim2.new(0.28, -14, 1, -18)
-		atkBtn.Position = UDim2.new(1, -10, 0.5, 0)
-		atkBtn.AnchorPoint = Vector2.new(1, 0.5)
-		atkBtn.BackgroundColor3 = Color3.new(1, 1, 1)
-		atkBtn.AutoButtonColor = false
-		atkBtn.Text = ""
-		atkBtn.ZIndex = 12
-		atkBtn.Parent = bottomBox
-		UIStyle.Corner(atkBtn, 14)
-		UIStyle.Stroke(atkBtn, 3, Color3.fromRGB(48, 30, 8))
-		UIStyle.Gradient(atkBtn, COLOR_GOLD, COLOR_GOLD_DARK, 90)
-		attackBtn = atkBtn
-
-		local sc = Instance.new("UIScale")
-		sc.Scale = 1
-		sc.Parent = atkBtn
-		attackScale = sc
-
-		local atkTitle = Instance.new("TextLabel")
-		atkTitle.Name = "AttackTitle"
-		atkTitle.Size = UDim2.new(1, -12, 0.56, 0)
-		atkTitle.Position = UDim2.new(0, 6, 0.08, 0)
-		atkTitle.BackgroundTransparency = 1
-		atkTitle.Font = Enum.Font.FredokaOne
-		atkTitle.TextScaled = true
-		atkTitle.TextColor3 = Color3.fromRGB(36, 22, 6)
-		atkTitle.Text = "ATTACK!"
-		atkTitle.ZIndex = 13
-		atkTitle.Parent = atkBtn
-
-		local cSub = Instance.new("TextLabel")
-		cSub.Name = "ComboSubtitle"
-		cSub.Size = UDim2.new(1, -12, 0.32, 0)
-		cSub.Position = UDim2.new(0, 6, 0.62, 0)
-		cSub.BackgroundTransparency = 1
-		cSub.Font = Enum.Font.FredokaOne
-		cSub.TextSize = 16
-		cSub.TextColor3 = Color3.fromRGB(70, 36, 8)
-		cSub.Text = "TAP / SPACE"
-		cSub.ZIndex = 13
-		cSub.Parent = atkBtn
-		comboSubLbl = cSub
-
-		atkBtn.Activated:Connect(onTap)
-
-		TweenService:Create(
-			bottomBox,
-			TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Position = UDim2.new(0.04, 0, 0.96, 0) }
-		):Play()
-
-		inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-			if gameProcessed or destroyed then
-				return
-			end
-			if
-				input.KeyCode == Enum.KeyCode.Space
-				or input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch
-			then
-				onTap()
-			end
-		end)
-	end
-
-	function handle:SetBossHp(fraction: number)
-		if destroyed or not bossHpFill or not bossHpFill.Parent then
-			return
-		end
-		local f = math.clamp(fraction, 0, 1)
-		TweenService:Create(
-			bossHpFill,
-			TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				Size = UDim2.new(f, 0, 1, 0),
-				BackgroundColor3 = hpColorForFraction(f),
-			}
-		):Play()
-	end
-
-	function handle:SetPlayerHp(fraction: number)
-		if destroyed or not playerHpFill or not playerHpFill.Parent then
-			return
-		end
-		local f = math.clamp(fraction, 0, 1)
-		TweenService:Create(
-			playerHpFill,
-			TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				Size = UDim2.new(f, 0, 1, 0),
-				BackgroundColor3 = hpColorForFraction(f),
-			}
-		):Play()
-	end
-
-	function handle:SetDialogue(text: string)
-		if destroyed or not dialogueLbl or not dialogueLbl.Parent then
-			return
-		end
-		dialogueLbl.Text = text
-	end
-
-	function handle:SetCombo(count: number)
-		if destroyed or not comboSubLbl or not comboSubLbl.Parent then
-			return
-		end
-		if count >= 2 then
-			comboSubLbl.Text = string.format("x%d COMBO!", count)
-			comboSubLbl.TextColor3 = Color3.fromRGB(145, 22, 18)
-			comboSubLbl.TextSize = 20
-			TweenService:Create(
-				comboSubLbl,
-				TweenInfo.new(0.1, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{ TextSize = 17 }
-			):Play()
-		else
-			comboSubLbl.Text = "TAP / SPACE"
-			comboSubLbl.TextColor3 = Color3.fromRGB(70, 36, 8)
-			comboSubLbl.TextSize = 16
-		end
-	end
-
-	function handle:PulseTap()
-		if destroyed or not attackBtn or not attackBtn.Parent or not attackScale then
-			return
-		end
-		attackScale.Scale = 1.07
-		TweenService:Create(
-			attackScale,
-			TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Scale = 1.0 }
-		):Play()
-	end
-
-	function handle:FlashCombo()
-		if destroyed or not flashFrame.Parent then
-			return
-		end
-		flashFrame.BackgroundTransparency = 0.55
-		TweenService:Create(
-			flashFrame,
-			TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundTransparency = 1 }
-		):Play()
-	end
-
-	function handle:SpawnHitPopup(text: string, color: Color3?)
-		if destroyed or not gui.Parent then
-			return
-		end
-		local jitterX = (math.random() - 0.5) * 0.1
-		local jitterY = (math.random() - 0.5) * 0.06
-		local startX = 0.72 + jitterX
-		local startY = 0.28 + jitterY
-
-		local popup = Instance.new("TextLabel")
-		popup.Name = "HitPopup"
-		popup.Size = UDim2.fromOffset(220, 44)
-		popup.AnchorPoint = Vector2.new(0.5, 0.5)
-		popup.Position = UDim2.fromScale(startX, startY)
-		popup.BackgroundTransparency = 1
-		popup.Font = Enum.Font.FredokaOne
-		popup.TextSize = 30
-		popup.TextColor3 = color or COLOR_GOLD
-		popup.Text = text
-		popup.ZIndex = 16
-		popup.Parent = gui
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 3
-		stroke.Color = UIStyle.Colors.StrokeDark
-		stroke.Parent = popup
-
-		local tweenInfo = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(popup, tweenInfo, {
-			Position = UDim2.fromScale(startX, startY - 0.09),
-			TextTransparency = 1,
-		}):Play()
-		TweenService:Create(stroke, tweenInfo, {
-			Transparency = 1,
-		}):Play()
-
-		task.delay(0.46, function()
-			if popup.Parent then
-				popup:Destroy()
-			end
-		end)
-	end
-
-	function handle:SetDangerVignette(alpha: number)
-		if destroyed or not vignette.Parent then
-			return
-		end
-		vignette.BackgroundTransparency = 1 - math.clamp(alpha, 0, 0.35)
-	end
-
-	function handle:ShowCaptureReward(guardianName: string, buffText: string, autoEquipped: boolean)
-		if destroyed then
-			return
-		end
-		handle:HideIntroBanner()
-		hideBattleHud()
-		clearEndCards()
 		vignette.BackgroundTransparency = 1
 
 		local card = Instance.new("Frame")
-		card.Name = "CaptureRewardCard"
-		card.Size = UDim2.fromOffset(500, 154)
-		card.AnchorPoint = Vector2.new(0.5, 0)
-		card.Position = UDim2.new(0.5, 0, 0.08, 0)
+		card.Name = "SurfBuddyRewardCard"
+		card.Size = UDim2.fromOffset(500, 266)
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Position = UDim2.fromScale(0.5, 0.56)
 		card.BackgroundColor3 = COLOR_NAVY_BG
 		card.BackgroundTransparency = 0.04
 		card.BorderSizePixel = 0
-		card.ZIndex = 20
+		card.ZIndex = 45
 		card.Parent = gui
-		UIStyle.Corner(card, 18)
+		UIStyle.Corner(card, 20)
 		UIStyle.Stroke(card, 4, COLOR_GOLD)
-		captureCard = card
+		rewardCard = card
 
 		local popScale = Instance.new("UIScale")
 		popScale.Scale = 0.78
@@ -744,61 +1350,119 @@ function GuardianClashUI.Create(): ClashUIHandle
 			{ Scale = 1.0 }
 		):Play()
 
-		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Name = "GotchaTitle"
-		titleLbl.Size = UDim2.new(1, -28, 0, 44)
-		titleLbl.Position = UDim2.fromOffset(14, 14)
-		titleLbl.BackgroundTransparency = 1
-		titleLbl.Font = Enum.Font.FredokaOne
-		titleLbl.TextScaled = true
-		titleLbl.TextColor3 = COLOR_GOLD
-		titleLbl.Text = string.format("GOTCHA! %s JOINED YOUR TEAM!", string.upper(guardianName))
-		titleLbl.ZIndex = 21
-		titleLbl.Parent = card
-		local titleStroke = Instance.new("UIStroke")
-		titleStroke.Thickness = 2.5
-		titleStroke.Color = UIStyle.Colors.StrokeDark
-		titleStroke.Parent = titleLbl
+		local headerLbl = Instance.new("TextLabel")
+		headerLbl.Name = "RewardHeader"
+		headerLbl.Size = UDim2.new(1, -28, 0, 34)
+		headerLbl.Position = UDim2.fromOffset(14, 14)
+		headerLbl.BackgroundTransparency = 1
+		headerLbl.Font = Enum.Font.FredokaOne
+		headerLbl.TextScaled = true
+		headerLbl.TextColor3 = COLOR_GOLD
+		headerLbl.Text = "NEW SURF BUDDY!"
+		headerLbl.ZIndex = 46
+		headerLbl.Parent = card
+		addTextStroke(headerLbl, 3)
 
-		local statsLbl = Instance.new("TextLabel")
-		statsLbl.Name = "BuffStats"
-		statsLbl.Size = UDim2.new(1, -32, 0, 32)
-		statsLbl.Position = UDim2.fromOffset(16, 62)
-		statsLbl.BackgroundTransparency = 1
-		statsLbl.Font = Enum.Font.FredokaOne
-		statsLbl.TextScaled = true
-		statsLbl.TextColor3 = Color3.fromRGB(220, 240, 255)
-		statsLbl.Text = buffText
-		statsLbl.ZIndex = 21
-		statsLbl.Parent = card
+		local bossLbl = Instance.new("TextLabel")
+		bossLbl.Name = "RewardBossName"
+		bossLbl.Size = UDim2.new(1, -28, 0, 42)
+		bossLbl.Position = UDim2.fromOffset(14, 48)
+		bossLbl.BackgroundTransparency = 1
+		bossLbl.Font = Enum.Font.FredokaOne
+		bossLbl.TextScaled = true
+		bossLbl.TextColor3 = Color3.new(1, 1, 1)
+		bossLbl.Text = string.upper(bossName)
+		bossLbl.ZIndex = 46
+		bossLbl.Parent = card
+		addTextStroke(bossLbl, 3)
 
-		local badge = Instance.new("TextLabel")
-		badge.Name = "EquipBadge"
-		badge.Size = UDim2.fromOffset(250, 34)
-		badge.AnchorPoint = Vector2.new(0.5, 1)
-		badge.Position = UDim2.new(0.5, 0, 1, -14)
-		badge.BackgroundColor3 = Color3.new(1, 1, 1)
-		badge.Font = Enum.Font.FredokaOne
-		badge.TextSize = 18
-		badge.TextColor3 = if autoEquipped then Color3.fromRGB(16, 40, 14) else Color3.fromRGB(40, 26, 8)
-		badge.Text = if autoEquipped then "AUTO-EQUIPPED!" else "EQUIP IN GUARDIANS MENU"
-		badge.ZIndex = 21
-		badge.Parent = card
-		UIStyle.Corner(badge, 10)
-		UIStyle.Stroke(badge, 2.5, UIStyle.Colors.StrokeDark)
-		if autoEquipped then
-			UIStyle.Gradient(badge, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
-		else
-			UIStyle.Gradient(badge, COLOR_GOLD, COLOR_GOLD_DARK, 90)
+		-- Buff pills row
+		local pillsRow = Instance.new("Frame")
+		pillsRow.Name = "BuffPillsRow"
+		pillsRow.Size = UDim2.new(1, -32, 0, 36)
+		pillsRow.Position = UDim2.fromOffset(16, 100)
+		pillsRow.BackgroundTransparency = 1
+		pillsRow.ZIndex = 46
+		pillsRow.Parent = card
+
+		local pillsLayout = Instance.new("UIListLayout")
+		pillsLayout.FillDirection = Enum.FillDirection.Horizontal
+		pillsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		pillsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		pillsLayout.Padding = UDim.new(0, 8)
+		pillsLayout.Parent = pillsRow
+
+		local pills = splitBuffPills(buffText)
+		local pillWidth = math.clamp(math.floor(440 / math.max(1, #pills)), 110, 260)
+		for idx, pillText in ipairs(pills) do
+			local pill = Instance.new("TextLabel")
+			pill.Name = "BuffPill_" .. tostring(idx)
+			pill.Size = UDim2.fromOffset(pillWidth, 32)
+			pill.BackgroundColor3 = Color3.fromRGB(34, 44, 72)
+			pill.Font = Enum.Font.FredokaOne
+			pill.TextSize = 15
+			pill.TextColor3 = Color3.fromRGB(220, 245, 255)
+			pill.Text = pillText
+			pill.ZIndex = 47
+			pill.Parent = pillsRow
+			UIStyle.Corner(pill, 10)
+			UIStyle.Stroke(pill, 2, Color3.fromRGB(105, 165, 255))
 		end
+
+		-- Optional AUTO-EQUIPPED! badge
+		if autoEquipped then
+			local badge = Instance.new("TextLabel")
+			badge.Name = "AutoEquippedBadge"
+			badge.Size = UDim2.fromOffset(210, 30)
+			badge.AnchorPoint = Vector2.new(0.5, 0)
+			badge.Position = UDim2.new(0.5, 0, 0, 148)
+			badge.BackgroundColor3 = Color3.new(1, 1, 1)
+			badge.Font = Enum.Font.FredokaOne
+			badge.TextSize = 17
+			badge.TextColor3 = Color3.fromRGB(16, 40, 14)
+			badge.Text = "AUTO-EQUIPPED!"
+			badge.ZIndex = 46
+			badge.Parent = card
+			UIStyle.Corner(badge, 10)
+			UIStyle.Stroke(badge, 2.5, UIStyle.Colors.StrokeDark)
+			UIStyle.Gradient(badge, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
+		end
+
+		-- CONTINUE button
+		local continued = false
+		local contBtn = Instance.new("TextButton")
+		contBtn.Name = "ContinueButton"
+		contBtn.Size = UDim2.fromOffset(210, 48)
+		contBtn.AnchorPoint = Vector2.new(0.5, 1)
+		contBtn.Position = UDim2.new(0.5, 0, 1, -18)
+		contBtn.BackgroundColor3 = Color3.new(1, 1, 1)
+		contBtn.AutoButtonColor = false
+		contBtn.Font = Enum.Font.FredokaOne
+		contBtn.TextSize = 24
+		contBtn.TextColor3 = Color3.new(1, 1, 1)
+		contBtn.Text = "CONTINUE"
+		contBtn.ZIndex = 47
+		contBtn.Parent = card
+		UIStyle.Corner(contBtn, 12)
+		UIStyle.Stroke(contBtn, 3, UIStyle.Colors.StrokeDark)
+		UIStyle.Gradient(contBtn, UIStyle.Colors.GreenA, UIStyle.Colors.GreenB, 90)
+		addTextStroke(contBtn, 2.5)
+		contBtn.Activated:Connect(function()
+			if continued or destroyed then
+				return
+			end
+			continued = true
+			onContinue()
+		end)
 	end
 
+	-- 9. Outcome Banner (KO!, GATE CLEARED!, DEFEATED!)
 	function handle:ShowOutcomeBanner(text: string, color: Color3, subText: string?)
 		if destroyed then
 			return
 		end
-		handle:HideIntroBanner()
-		hideBattleHud()
+		handle:HideTimingBar()
+		handle:HideBonusRing()
 		clearEndCards()
 		vignette.BackgroundTransparency = 1
 
@@ -806,49 +1470,67 @@ function GuardianClashUI.Create(): ClashUIHandle
 		container.Name = "OutcomeContainer"
 		container.Size = UDim2.fromScale(1, 1)
 		container.BackgroundTransparency = 1
-		container.ZIndex = 18
+		container.ZIndex = 42
 		container.Parent = gui
 		outcomeContainer = container
 
 		local banner = Instance.new("TextLabel")
 		banner.Name = "OutcomeBanner"
-		banner.Size = UDim2.new(0.75, 0, 0, 72)
-		banner.Position = UDim2.new(0.125, 0, 0.16, 0)
+		banner.Size = UDim2.new(0.68, 0, 0, 74)
+		banner.Position = UDim2.new(0.5, 0, 0.24, 0)
+		banner.AnchorPoint = Vector2.new(0.5, 0.5)
 		banner.BackgroundColor3 = COLOR_NAVY_BG
-		banner.BackgroundTransparency = 0.12
+		banner.BackgroundTransparency = 0.1
 		banner.TextColor3 = color
 		banner.Font = Enum.Font.FredokaOne
 		banner.TextScaled = true
 		banner.Text = text
-		banner.ZIndex = 19
+		banner.ZIndex = 43
 		banner.Parent = container
 		UIStyle.Corner(banner, 16)
-		UIStyle.Stroke(banner, 3, color)
+		UIStyle.Stroke(banner, 3.5, color)
+		addTextStroke(banner, 3)
+
+		local sc = Instance.new("UIScale")
+		sc.Scale = 0.72
+		sc.Parent = banner
+		TweenService:Create(
+			sc,
+			TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1.0 }
+		):Play()
 
 		if subText and #subText > 0 then
 			local sub = Instance.new("TextLabel")
 			sub.Name = "OutcomeSubText"
-			sub.Size = UDim2.new(0.55, 0, 0, 40)
-			sub.Position = UDim2.new(0.225, 0, 0.27, 0)
+			sub.Size = UDim2.new(0.52, 0, 0, 40)
+			sub.Position = UDim2.new(0.5, 0, 0.24, 62)
+			sub.AnchorPoint = Vector2.new(0.5, 0.5)
 			sub.BackgroundColor3 = Color3.fromRGB(25, 32, 46)
-			sub.BackgroundTransparency = 0.14
+			sub.BackgroundTransparency = 0.12
 			sub.TextColor3 = Color3.fromRGB(255, 235, 130)
 			sub.Font = Enum.Font.FredokaOne
 			sub.TextScaled = true
 			sub.Text = subText
-			sub.ZIndex = 19
+			sub.ZIndex = 43
 			sub.Parent = container
 			UIStyle.Corner(sub, 12)
-			UIStyle.Stroke(sub, 2, COLOR_BORDER_WHITE)
+			UIStyle.Stroke(sub, 2.5, COLOR_BORDER_WHITE)
 		end
 	end
 
+	-- 10. Clean Destroy
 	function handle:Destroy()
 		if destroyed then
 			return
 		end
 		destroyed = true
-		disconnectInput()
+		vsPulseToken += 1
+		playerTrailToken += 1
+		bossTrailToken += 1
+		disconnectIntroInput()
+		disconnectTimingInput()
+		disconnectBonusInput()
 		if gui.Parent then
 			gui:Destroy()
 		end
