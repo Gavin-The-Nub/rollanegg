@@ -141,4 +141,28 @@ Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.16)) > 0.15, "
 Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.50)) > 0.15, "Wobble 2 tilts noticeably")
 Runner.assertTrue(math.abs(GuardianFightMath.CaptureWobbleAngle(0.83)) > 0.10, "Wobble 3 tilts noticeably")
 
+-- TimingBarPosition
+Runner.assertNear(GuardianFightMath.TimingBarPosition(0, 1.0), 0, 1e-4, "TimingBar starts at 0")
+Runner.assertNear(GuardianFightMath.TimingBarPosition(0.5, 1.0), 1.0, 1e-4, "TimingBar peaks at 1.0 at half period")
+Runner.assertNear(GuardianFightMath.TimingBarPosition(1.0, 1.0), 0, 1e-4, "TimingBar returns to 0 at full period")
+
+-- BonusRingAngle & EvaluateBonusHit (including 360/0 wrap-around)
+Runner.assertNear(GuardianFightMath.BonusRingAngle(0, 45, 1.0), 45, 1e-4, "BonusRingAngle starts at startAngle")
+Runner.assertNear(GuardianFightMath.BonusRingAngle(0.5, 0, 1.0), 180, 1e-4, "Half rotation == 180 deg")
+Runner.assertEq(GuardianFightMath.EvaluateBonusHit(180, 180), "perfect", "Exact match is perfect")
+Runner.assertEq(GuardianFightMath.EvaluateBonusHit(355, 5), "perfect", "Wrap-around 10 deg diff is perfect")
+Runner.assertEq(GuardianFightMath.EvaluateBonusHit(20, 0), "great", "20 deg diff is great")
+Runner.assertEq(GuardianFightMath.EvaluateBonusHit(340, 0), "great", "Wrap-around 20 deg diff is great")
+Runner.assertEq(GuardianFightMath.EvaluateBonusHit(90, 0), "none", "90 deg diff is none")
+
+-- DefeatSpiralSample
+local sp0 = GuardianFightMath.DefeatSpiralSample(0)
+local sp1 = GuardianFightMath.DefeatSpiralSample(1)
+Runner.assertNear(sp0.heightOffset, 0, 1e-4, "Spiral starts at 0 height")
+Runner.assertNear(sp0.scale, 1.0, 1e-4, "Spiral starts at 1.0 scale")
+Runner.assertTrue(sp1.heightOffset >= 12, "Spiral rises upward")
+Runner.assertTrue(sp1.yawRad >= math.pi * 3.5, "Spiral spins rapidly")
+Runner.assertTrue(sp1.scale <= 0.1, "Spiral shrinks near zero")
+Runner.assertNear(sp1.fade, 1.0, 1e-4, "Spiral fades to 1.0")
+
 print("ALL test_guardian_fight_math PASS")

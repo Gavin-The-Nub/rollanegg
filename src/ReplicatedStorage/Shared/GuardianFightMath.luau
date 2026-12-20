@@ -273,4 +273,61 @@ function GuardianFightMath.CaptureWobbleAngle(alpha: number): number
 	return dir * amp * math.sin(localU * math.pi)
 end
 
+GuardianFightMath.SPLIT_INTRO_FIRST_DURATION = 1.1
+GuardianFightMath.SPLIT_INTRO_REMATCH_DURATION = 0.7
+GuardianFightMath.CURTAIN_OPEN_DURATION = 0.45
+GuardianFightMath.TIMING_BAR_PERIOD = 0.95
+GuardianFightMath.TIMING_BAR_TIMEOUT = 5.0
+GuardianFightMath.BONUS_RING_DURATION = 1.6
+GuardianFightMath.BONUS_RING_RPS = 1.15
+GuardianFightMath.BONUS_PERFECT_HALF_DEG = 12
+GuardianFightMath.BONUS_GREAT_HALF_DEG = 28
+GuardianFightMath.DEFEAT_STAGGER_DURATION = 0.55
+GuardianFightMath.DEFEAT_SPIRAL_DURATION = 0.95
+GuardianFightMath.REWARD_SHOWCASE_DURATION = 2.4
+
+-- Smooth 0 -> 1 -> 0 oscillation for the vertical power bar.
+function GuardianFightMath.TimingBarPosition(elapsed: number, period: number?): number
+	local p = math.max(0.2, period or GuardianFightMath.TIMING_BAR_PERIOD)
+	local phase = (math.max(0, elapsed) % p) / p
+	local tri = if phase <= 0.5 then (phase * 2) else ((1 - phase) * 2)
+	return math.clamp(tri, 0, 1)
+end
+
+-- Rotating needle angle in degrees [0, 360).
+function GuardianFightMath.BonusRingAngle(elapsed: number, startAngleDeg: number?, rps: number?): number
+	local speed = rps or GuardianFightMath.BONUS_RING_RPS
+	local startDeg = startAngleDeg or 0
+	return (startDeg + math.max(0, elapsed) * speed * 360) % 360
+end
+
+-- Shortest angular distance check with 0/360 wrap-around.
+function GuardianFightMath.EvaluateBonusHit(needleDeg: number, targetDeg: number): string
+	local diff = math.abs((needleDeg - targetDeg + 180) % 360 - 180)
+	if diff <= GuardianFightMath.BONUS_PERFECT_HALF_DEG then
+		return "perfect"
+	elseif diff <= GuardianFightMath.BONUS_GREAT_HALF_DEG then
+		return "great"
+	end
+	return "none"
+end
+
+export type DefeatSpiral = {
+	heightOffset: number,
+	yawRad: number,
+	scale: number,
+	fade: number,
+}
+
+function GuardianFightMath.DefeatSpiralSample(alpha: number): DefeatSpiral
+	local a = math.clamp(alpha, 0, 1)
+	local ease = smoothstep(a)
+	return {
+		heightOffset = 14.0 * ease,
+		yawRad = a * math.pi * 4.0,
+		scale = math.max(0.05, 1.0 - 0.95 * ease),
+		fade = ease,
+	}
+end
+
 return GuardianFightMath
