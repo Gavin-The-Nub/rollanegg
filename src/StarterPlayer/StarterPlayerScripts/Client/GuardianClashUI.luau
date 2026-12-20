@@ -83,6 +83,7 @@ local function addTextStroke(label: GuiObject, thickness: number, color: Color3?
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = thickness
 	stroke.Color = color or UIStyle.Colors.StrokeDark
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	stroke.Parent = label
 	return stroke
 end
@@ -188,7 +189,8 @@ end
 
 local function splitBuffPills(buffText: string): { string }
 	local pills: { string } = {}
-	for part in string.gmatch(buffText, "[^•|,]+") do
+	local normalized = string.gsub(buffText, "•", "|")
+	for part in string.gmatch(normalized, "[^|,]+") do
 		local trimmed = string.match(part, "^%s*(.-)%s*$")
 		if trimmed and #trimmed > 0 then
 			table.insert(pills, trimmed)
@@ -453,7 +455,7 @@ function GuardianClashUI.Create(): ClashUIHandle
 		-- Center Angled White Slash Divider
 		local slash = Instance.new("Frame")
 		slash.Name = "CenterSlash"
-		slash.Size = UDim2.new(0, 12, 1.5, 0)
+		slash.Size = UDim2.new(0, 18, 1.5, 0)
 		slash.Position = UDim2.fromScale(0.5, 0.5)
 		slash.AnchorPoint = Vector2.new(0.5, 0.5)
 		slash.Rotation = 10
@@ -859,7 +861,7 @@ function GuardianClashUI.Create(): ClashUIHandle
 		pill.Size = UDim2.new(0, 54, 0, TIMING_BAR_HEIGHT)
 		pill.Position = UDim2.new(0.5, 0, 0, 0)
 		pill.AnchorPoint = Vector2.new(0.5, 0)
-		pill.BackgroundColor3 = COLOR_NAVY_DARK
+		pill.BackgroundColor3 = Color3.new(1, 1, 1)
 		pill.BorderSizePixel = 0
 		pill.ClipsDescendants = true
 		pill.ZIndex = 31
@@ -867,16 +869,33 @@ function GuardianClashUI.Create(): ClashUIHandle
 		UIStyle.Corner(pill, 27)
 		UIStyle.Stroke(pill, 4, UIStyle.Colors.StrokeDark)
 
-		local segCount = #TIMING_SEGMENTS
-		for idx, segColor in ipairs(TIMING_SEGMENTS) do
-			local seg = Instance.new("Frame")
-			seg.Name = "Segment_" .. tostring(idx)
-			seg.Size = UDim2.fromScale(1, 1 / segCount + 0.005)
-			seg.Position = UDim2.fromScale(0, (idx - 1) / segCount)
-			seg.BackgroundColor3 = segColor
-			seg.BorderSizePixel = 0
-			seg.ZIndex = 32
-			seg.Parent = pill
+		local meterGrad = Instance.new("UIGradient")
+		meterGrad.Rotation = 90
+		meterGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, TIMING_SEGMENTS[1]),
+			ColorSequenceKeypoint.new(0.199, TIMING_SEGMENTS[1]),
+			ColorSequenceKeypoint.new(0.201, TIMING_SEGMENTS[2]),
+			ColorSequenceKeypoint.new(0.399, TIMING_SEGMENTS[2]),
+			ColorSequenceKeypoint.new(0.401, TIMING_SEGMENTS[3]),
+			ColorSequenceKeypoint.new(0.599, TIMING_SEGMENTS[3]),
+			ColorSequenceKeypoint.new(0.601, TIMING_SEGMENTS[4]),
+			ColorSequenceKeypoint.new(0.799, TIMING_SEGMENTS[4]),
+			ColorSequenceKeypoint.new(0.801, TIMING_SEGMENTS[5]),
+			ColorSequenceKeypoint.new(1.0, TIMING_SEGMENTS[5]),
+		})
+		meterGrad.Parent = pill
+
+		for idx, yFrac in ipairs({ 0.2, 0.4, 0.6, 0.8 }) do
+			local divider = Instance.new("Frame")
+			divider.Name = "SegmentDivider_" .. tostring(idx)
+			divider.Size = UDim2.new(1, 0, 0, 2)
+			divider.Position = UDim2.fromScale(0, yFrac)
+			divider.AnchorPoint = Vector2.new(0, 0.5)
+			divider.BackgroundColor3 = UIStyle.Colors.StrokeDark
+			divider.BackgroundTransparency = 0.25
+			divider.BorderSizePixel = 0
+			divider.ZIndex = 32
+			divider.Parent = pill
 		end
 
 		-- Subtle sweet-spot line at top 15% (barPos = 0.85)
