@@ -109,21 +109,24 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 
 	local _, size = clone:GetBoundingBox()
 	local maxDim = math.max(size.X, size.Y, size.Z, 1)
-	local baseScale = targetHeight / maxDim
-	clone:ScaleTo(math.max(0.1, baseScale))
+	local currentScale = clone:GetScale()
+	local baseScale = math.max(0.1, currentScale * (targetHeight / maxDim))
+	clone:ScaleTo(baseScale)
 	clone.Parent = Workspace
 
 	local flyer = isFlyerModel(modelName)
+	local stripped = string.gsub(modelName, "^Mesh_", "")
+	local resolvedKind = AnimalAnimator.Kinds[modelName] or AnimalAnimator.Kinds[stripped] or (if flyer then "Fly" else "Walk")
 	local anim: any = nil
 	local jointWelds: { JointWeldAnim } = {}
 	if hasBones then
 		local okAnim, resAnim = pcall(function()
-			return AnimalAnimator.new(clone)
+			return AnimalAnimator.new(clone, resolvedKind)
 		end)
 		if okAnim and resAnim then
 			anim = resAnim
 			pcall(function()
-				anim:play(if flyer then "Fly" else "Idle", 0)
+				anim:play(if resolvedKind == "Fly" then "Fly" elseif resolvedKind == "Swim" then "Swim" else "Idle", 0)
 			end)
 		end
 	elseif rootPart then
@@ -134,10 +137,12 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 	local facesPlusZ = not hasBones
 	local currentPos = basePos
 	local currentLookAt = lookAtPos
+	local currentScaleMult = 1
 	local gestureName: string? = nil
 	local gestureEnd = 0
 	local gestureDur = 0.5
 	local hitFlashEnd = 0
+	local hitFlashDur = 0.12
 
 	local hitHighlight = Instance.new("Highlight")
 	hitHighlight.Name = "BossHitFlash"
@@ -218,7 +223,7 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 		local now = os.clock()
 		if hitHighlight.Parent then
 			if now < hitFlashEnd then
-				local a = math.clamp((hitFlashEnd - now) / 0.12, 0, 1)
+				local a = math.clamp((hitFlashEnd - now) / hitFlashDur, 0, 1)
 				hitHighlight.FillTransparency = 1 - 0.55 * a
 				hitHighlight.OutlineTransparency = 1 - 0.85 * a
 			else
@@ -234,7 +239,8 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 				if jw.weld.Parent then
 					local phase = elapsed * jw.freq * speedBoost + jw.phaseOffset
 					local angle = math.sin(phase) * jw.amp * ampBoost
-					jw.weld.C0 = jw.baseC0 * CFrame.fromAxisAngle(jw.axis, angle)
+					local scaledBase = CFrame.new(jw.baseC0.Position * currentScaleMult) * jw.baseC0.Rotation
+					jw.weld.C0 = scaledBase * CFrame.fromAxisAngle(jw.axis, angle)
 				end
 			end
 		end
@@ -260,15 +266,17 @@ function BossRigAnimator.Spawn(modelName: string, basePos: Vector3, targetHeight
 		if destroyed or not hitHighlight.Parent then
 			return
 		end
+		hitFlashDur = math.max(0.05, duration or 0.12)
 		hitHighlight.FillColor = color
 		hitHighlight.OutlineColor = color
-		hitFlashEnd = os.clock() + (duration or 0.12)
+		hitFlashEnd = os.clock() + hitFlashDur
 	end
 
 	function handle:SetScaleAndFade(scaleMult: number, transparencyAlpha: number)
 		if destroyed or not clone.Parent then
 			return
 		end
+		currentScaleMult = scaleMult
 		clone:ScaleTo(math.max(0.05, baseScale * scaleMult))
 		local t = math.clamp(transparencyAlpha, 0, 1)
 		for _, d in ipairs(clone:GetDescendants()) do
