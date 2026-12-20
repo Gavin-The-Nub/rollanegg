@@ -122,7 +122,7 @@ local function buildCaptureEgg(pos: Vector3): Model
 	button.Material = Enum.Material.Neon
 	button.Color = Color3.fromRGB(255, 255, 255)
 	button.Size = Vector3.new(0.85, 0.85, 0.5)
-	button.CFrame = baseCF * CFrame.new(0, 0, 1.38)
+	button.CFrame = baseCF * CFrame.new(0, 0, -1.38)
 	button.Anchored = true
 	button.CanCollide = false
 	button.CanQuery = false
