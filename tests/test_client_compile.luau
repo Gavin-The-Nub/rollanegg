@@ -11,10 +11,16 @@ local CLIENT_FILES = {
 	"ClientState.luau",
 	"ClientAudio.luau",
 	"UIStyle.luau",
+	"IndexController.luau",
 	"HUDController.luau",
 	"TrainingController.luau",
+	"RollVFX.luau",
+	"BossRigAnimator.luau",
+	"GuardianClashUI.luau",
+	"GuardianFightDirector.luau",
 	"RollController.luau",
 	"PlotController.luau",
+	"PlotWanderController.luau",
 	"ShopController.luau",
 	"SellController.luau",
 	"RewardsController.luau",
@@ -46,15 +52,17 @@ ClientState.OnChanged(function(data: any)
 	table.insert(receivedData, data)
 end)
 
--- Case A: EquippedTrail & OwnedTrails update cleanly
+-- Case A: EquippedAura & OwnedAuras update cleanly
 ClientState.Update({
 	Money = 250,
 	Level = 2,
 	Xp = 10,
 	OwnedBar = 1,
 	FenceLevel = 0,
-	OwnedTrails = { StarterTrail = true, ForestTrail = true },
-	EquippedTrail = "ForestTrail",
+	OwnedAuras = { StarterAura = true, ForestAura = true },
+	EquippedAura = "ForestAura",
+	OwnedTrails = {},
+	EquippedTrail = "",
 	ThrowPower = 0,
 	EggInventory = { BasicEgg = 2, SpottedEgg = 1 },
 	PetInventory = {},
@@ -63,7 +71,7 @@ ClientState.Update({
 })
 task.wait()
 Runner.assertEq(ClientState.Data.Money, 250, "ClientState.Data updated")
-Runner.assertEq(ClientState.Data.EquippedTrail, "ForestTrail", "EquippedTrail updated")
+Runner.assertEq(ClientState.Data.EquippedAura, "ForestAura", "EquippedAura updated")
 Runner.assertEq(#receivedData, 1, "OnChanged listener fired on Update")
 Runner.assertEq(receivedData[1].Money, 250, "Listener received updated data")
 
@@ -74,8 +82,10 @@ ClientState.Update({
 	Xp = 5,
 	OwnedBar = 2,
 	FenceLevel = 1,
-	OwnedTrails = { StarterTrail = true },
-	EquippedTrail = "StarterTrail",
+	OwnedAuras = { StarterAura = true },
+	EquippedAura = "StarterAura",
+	OwnedTrails = {},
+	EquippedTrail = "",
 	ThrowPower = 45,
 	PetInventory = {},
 	PlacedPets = {},
@@ -196,10 +206,21 @@ local plotSrc = fs.readFile(CLIENT_DIR .. "/PlotController.luau")
 Runner.assertTrue(string.find(plotSrc, "Plot_UpgradeStand", 1, true) ~= nil, "PlotController must reference Plot_UpgradeStand")
 Runner.assertTrue(string.find(plotSrc, "LocalTransparencyModifier", 1, true) ~= nil, "PlotController must reference LocalTransparencyModifier")
 Runner.assertTrue(string.find(plotSrc, "TrainPrompt", 1, true) == nil, "PlotController must not reference TrainPrompt")
+Runner.assertTrue(string.find(plotSrc, '"My Animals"', 1, true) ~= nil, "PlotController must title modal My Animals")
+Runner.assertTrue(string.find(plotSrc, "ON YOUR PLOT", 1, true) ~= nil, "PlotController must include ON YOUR PLOT section")
+Runner.assertTrue(string.find(plotSrc, "BACKPACK", 1, true) ~= nil, "PlotController must include BACKPACK section")
+Runner.assertTrue(string.find(plotSrc, "EQUIP BEST", 1, true) ~= nil, "PlotController must include EQUIP BEST footer button")
+Runner.assertTrue(string.find(plotSrc, "HeldAnimalVisual", 1, true) ~= nil, "PlotController must render HeldAnimalVisual")
+Runner.assertTrue(string.find(plotSrc, "PetPlacementMarker", 1, true) ~= nil, "PlotController must render PetPlacementMarker")
 
 local hudSrc = fs.readFile(CLIENT_DIR .. "/HUDController.luau")
 Runner.assertTrue(string.find(hudSrc, "StandsConfig", 1, true) == nil, "HUDController must not reference StandsConfig")
 Runner.assertTrue(string.find(hudSrc, "TrailSwatch", 1, true) == nil, "HUDController must not render trail slot in hotbar")
+Runner.assertTrue(string.find(hudSrc, '{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }', 1, true) ~= nil, "HUDController must define 1..0 hotbar slots")
+Runner.assertTrue(string.find(hudSrc, "SetHeldPet", 1, true) ~= nil, "HUDController hotbar must hold pets via SetHeldPet")
+Runner.assertTrue(string.find(hudSrc, "InventoryDrawer", 1, true) ~= nil, "HUDController must build InventoryDrawer")
+Runner.assertTrue(string.find(hudSrc, "SortMenu", 1, true) ~= nil, "HUDController must build SortMenu")
+Runner.assertTrue(string.find(hudSrc, "SearchBox", 1, true) ~= nil, "HUDController must build SearchBox")
 
 local sellSrc = fs.readFile(CLIENT_DIR .. "/SellController.luau")
 Runner.assertTrue(string.find(sellSrc, "Boosts", 1, true) ~= nil, "SellController must reference Boosts")
@@ -211,10 +232,15 @@ Runner.assertTrue(string.find(rewardsSrc, "IgnoreGuiInset", 1, true) ~= nil, "Re
 Runner.assertTrue(string.find(rewardsSrc, "sawWelcomeNotify", 1, true) ~= nil, "RewardsController must track sawWelcomeNotify")
 Runner.assertTrue(string.find(rewardsSrc, "sawDataWarnNotify", 1, true) ~= nil, "RewardsController must track sawDataWarnNotify")
 Runner.assertTrue(string.find(rewardsSrc, "BounceDisabled", 1, true) ~= nil, "RewardsController must guard hover bounce with BounceDisabled")
+Runner.assertTrue(string.find(rewardsSrc, "BackpackHudButton", 1, true) ~= nil, "RewardsController must add BackpackHudButton")
+Runner.assertTrue(string.find(rewardsSrc, "ToggleBackpack", 1, true) ~= nil, "RewardsController must call ClientState.ToggleBackpack")
 
 local rollSrc = fs.readFile(CLIENT_DIR .. "/RollController.luau")
 Runner.assertTrue(string.find(rollSrc, "ThrowAnimMath", 1, true) ~= nil, "RollController must reference ThrowAnimMath")
 Runner.assertTrue(string.find(rollSrc, "RollStrip", 1, true) ~= nil, "RollController must reference RollStrip")
+Runner.assertTrue(string.find(rollSrc, 'SetMusicTrack("ThrowSequence")', 1, true) ~= nil, "RollController must switch music to ThrowSequence on RollStrip")
+Runner.assertTrue(string.find(rollSrc, "StopMusic()", 1, true) ~= nil, "RollController must silence music when egg stops")
+Runner.assertTrue(string.find(rollSrc, 'SetMusicTrack("Music")', 1, true) ~= nil, "RollController must restore normal Music after leaving RollStrip")
 Runner.assertTrue(string.find(rollSrc, "TAP TO THROW!", 1, true) ~= nil, "RollController must display TAP TO THROW!")
 Runner.assertTrue(string.find(rollSrc, "SliderPill", 1, true) ~= nil, "RollController must build vertical SliderPill")
 
@@ -240,16 +266,42 @@ local mockClientState = {
 		},
 	},
 }
-local mockBgmSound = {
-	Volume = 0,
-	IsA = function(_, cls: string)
-		return cls == "Sound"
-	end,
-}
+local function makeMockMusicTrack()
+	return {
+		Volume = 0,
+		Looped = false,
+		IsPlaying = false,
+		IsPaused = false,
+		TimePosition = 0,
+		IsA = function(_, cls: string)
+			return cls == "Sound"
+		end,
+		Play = function(self: any)
+			self.IsPlaying = true
+			self.IsPaused = false
+		end,
+		Pause = function(self: any)
+			self.IsPlaying = false
+			self.IsPaused = true
+		end,
+		Resume = function(self: any)
+			self.IsPlaying = true
+			self.IsPaused = false
+		end,
+		Stop = function(self: any)
+			self.IsPlaying = false
+			self.IsPaused = false
+		end,
+	}
+end
+local mockBgmSound = makeMockMusicTrack()
+local mockThrowMusicSound = makeMockMusicTrack()
 local mockMusicFolder = {
 	FindFirstChild = function(_, name: string)
 		if name == "Music" then
 			return mockBgmSound
+		elseif name == "ThrowSequence" then
+			return mockThrowMusicSound
 		end
 		return nil
 	end,
@@ -367,6 +419,38 @@ mockClientState.Data.Settings = {
 ClientAudio.ApplyMusicVolume()
 Runner.assertNear(mockBgmSound.Volume, 0.11, 1e-4, "ApplyMusicVolume sets Music.Music.Volume")
 
+ClientAudio.SetMusicTrack("Music")
+Runner.assertEq(ClientAudio.GetActiveMusicTrack(), "Music", "Active music track is Music")
+Runner.assertEq(mockBgmSound.IsPlaying, true, "Normal Music plays")
+Runner.assertEq(mockBgmSound.Looped, true, "Normal Music is looped")
+
+ClientAudio.SetMusicTrack("ThrowSequence")
+Runner.assertEq(ClientAudio.GetActiveMusicTrack(), "ThrowSequence", "Active music track switches to ThrowSequence")
+Runner.assertEq(mockBgmSound.IsPaused, true, "Normal Music pauses when entering RollStrip")
+Runner.assertEq(mockBgmSound.Volume, 0, "Normal Music volume zeroed when paused")
+Runner.assertEq(mockThrowMusicSound.IsPlaying, true, "ThrowSequence plays when entering RollStrip")
+Runner.assertEq(mockThrowMusicSound.Looped, true, "ThrowSequence is looped")
+Runner.assertNear(mockThrowMusicSound.Volume, 0.11, 1e-4, "ThrowSequence uses Music volume setting")
+
+mockClientState.Data.Settings.MusicVolume = 100
+ClientAudio.ApplyMusicVolume()
+Runner.assertNear(mockThrowMusicSound.Volume, 0.22, 1e-4, "ApplyMusicVolume updates active ThrowSequence track")
+
+ClientAudio.StopMusic()
+Runner.assertEq(ClientAudio.GetActiveMusicTrack(), nil, "Active music track is nil when stopped")
+Runner.assertEq(mockThrowMusicSound.IsPlaying, false, "ThrowSequence stops when egg stops")
+Runner.assertEq(mockThrowMusicSound.Volume, 0, "ThrowSequence volume zeroed when stopped")
+ClientAudio.ApplyMusicVolume()
+Runner.assertEq(mockBgmSound.Volume, 0, "Normal Music stays silent while music is stopped")
+Runner.assertEq(mockThrowMusicSound.Volume, 0, "ThrowSequence stays silent while music is stopped")
+
+ClientAudio.SetMusicTrack("Music")
+Runner.assertEq(ClientAudio.GetActiveMusicTrack(), "Music", "Active music track returns to Music")
+Runner.assertEq(mockThrowMusicSound.IsPlaying, false, "ThrowSequence stops when leaving RollStrip")
+Runner.assertEq(mockThrowMusicSound.Volume, 0, "ThrowSequence volume zeroed when stopped")
+Runner.assertEq(mockBgmSound.IsPlaying, true, "Normal Music resumes when leaving RollStrip")
+Runner.assertNear(mockBgmSound.Volume, 0.22, 1e-4, "Normal Music restores Music volume")
+
 mockClientState.Data.Settings.SoundsVolume = 50
 ClientAudio.PlaySound("LevelUp", 0.8, 1.2)
 Runner.assertEq(#createdSounds, 1, "PlaySound creates Sound when enabled")
@@ -391,5 +475,201 @@ Runner.assertEq(createdSounds[2].Played, true, "PlaySound plays CameraWhoosh")
 
 ClientAudio.PlaySound("UnknownSoundName")
 Runner.assertEq(#createdSounds, 2, "PlaySound ignores unknown sound name")
+
+-- 8. Unit-test ClientState.SetHeldPet / OnHeldPetChanged / auto-clear rules
+local heldHistory: { string } = {}
+ClientState.OnHeldPetChanged(function(uid: string?)
+	table.insert(heldHistory, if uid == nil then "NIL" else uid)
+end)
+
+ClientState.Update({
+	Money = 700,
+	Level = 3,
+	PetInventory = {
+		bag1 = { uid = "bag1", petId = "Forest_Snail" },
+		placed1 = { uid = "placed1", petId = "Summit_Chick" },
+	},
+	PlacedPets = {
+		["1"] = "placed1",
+	},
+})
+task.wait()
+
+ClientState.SetHeldPet("bag1")
+task.wait()
+Runner.assertEq(ClientState.HeldPetUid, "bag1", "SetHeldPet holds unplaced pet")
+Runner.assertEq(heldHistory[#heldHistory], "bag1", "OnHeldPetChanged fired with bag1")
+
+ClientState.SetHeldPet("placed1")
+task.wait()
+Runner.assertEq(ClientState.HeldPetUid, nil, "SetHeldPet rejects already-placed pet and clears held state")
+
+ClientState.SetHeldPet("bag1")
+task.wait()
+Runner.assertEq(ClientState.HeldPetUid, "bag1", "Re-held bag1")
+ClientState.SetHotbarVisible(false)
+task.wait()
+Runner.assertEq(ClientState.HeldPetUid, nil, "SetHotbarVisible(false) clears held pet")
+ClientState.SetHotbarVisible(true)
+
+ClientState.SetHeldPet("bag1")
+task.wait()
+ClientState.Update({
+	Money = 700,
+	Level = 3,
+	PetInventory = {
+		bag1 = { uid = "bag1", petId = "Forest_Snail" },
+		placed1 = { uid = "placed1", petId = "Summit_Chick" },
+	},
+	PlacedPets = {
+		["1"] = "placed1",
+		["2"] = "bag1",
+	},
+})
+task.wait()
+Runner.assertEq(ClientState.HeldPetUid, nil, "ClientState.Update clears held pet once placed on plot")
+
+-- 9. Unit-test ClientState.ToggleBackpack / SetBackpackOpen
+local backpackHistory: { boolean } = {}
+ClientState.OnBackpackOpenChanged(function(open: boolean)
+	table.insert(backpackHistory, open)
+end)
+ClientState.ToggleBackpack()
+task.wait()
+Runner.assertEq(ClientState.BackpackOpen, true, "ToggleBackpack opens backpack")
+Runner.assertEq(backpackHistory[#backpackHistory], true, "OnBackpackOpenChanged fired true")
+ClientState.SetHotbarVisible(false)
+task.wait()
+Runner.assertEq(ClientState.BackpackOpen, false, "SetHotbarVisible(false) closes backpack")
+ClientState.SetHotbarVisible(true)
+
+-- 10. Unit-test PlotWanderController math, waypoint selection, state machine, and AnimalVisuals.SetMotion
+local mainSrc = fs.readFile(CLIENT_DIR .. "/ClientMain.client.luau")
+Runner.assertTrue(string.find(mainSrc, "PlotWanderController.Init()", 1, true) ~= nil, "ClientMain must initialize PlotWanderController")
+
+local motionCalls: { { model: any, mode: string, speed: number? } } = {}
+local mockKit = {
+	setMotion = function(model: any, mode: string, speed: number?)
+		table.insert(motionCalls, { model = model, mode = mode, speed = speed })
+	end,
+}
+local AnimalVisuals = Runner.loadLuau("src/ReplicatedStorage/Shared/AnimalVisuals.luau", {
+	game = {
+		GetService = function(_, svc: string)
+			if svc == "ReplicatedStorage" then
+				return {
+					FindFirstChild = function(_, name: string)
+						if name == "VoxelAnimalKit" then
+							return {
+								IsA = function(_, cls: string)
+									return cls == "ModuleScript"
+								end,
+							}
+						end
+						return nil
+					end,
+				}
+			end
+			return {}
+		end,
+	},
+	require = function(_target: any)
+		return mockKit
+	end,
+})
+
+local dummyModel = {}
+AnimalVisuals.SetMotion(dummyModel, "walk", 5.5)
+Runner.assertEq(#motionCalls, 1, "AnimalVisuals.SetMotion forwards to kit.setMotion")
+Runner.assertEq(motionCalls[1].mode, "walk", "SetMotion passes walk mode")
+Runner.assertNear(motionCalls[1].speed :: number, 5.5, 1e-4, "SetMotion passes walk speed")
+
+local PlotWanderController = Runner.loadLuau(CLIENT_DIR .. "/PlotWanderController.luau", {
+	game = {
+		GetService = function(_, svc: string)
+			if svc == "ReplicatedStorage" then
+				return {
+					WaitForChild = function(_, name: string)
+						if name == "Shared" then
+							return {
+								WaitForChild = function(_, child: string)
+									if child == "AnimalVisuals" then
+										return { _mod = AnimalVisuals }
+									end
+									return nil
+								end,
+							}
+						end
+						return nil
+					end,
+				}
+			end
+			return {}
+		end,
+	},
+	require = function(target: any)
+		if typeof(target) == "table" and target._mod ~= nil then
+			return target._mod
+		end
+		error("Unexpected require: " .. tostring(target))
+	end,
+})
+
+Runner.assertNear(PlotWanderController.NormalizeAngle(math.pi * 2.5), math.pi * 0.5, 1e-4, "NormalizeAngle wraps > pi")
+Runner.assertNear(PlotWanderController.NormalizeAngle(-math.pi * 2.5), -math.pi * 0.5, 1e-4, "NormalizeAngle wraps < -pi")
+Runner.assertNear(PlotWanderController.YawForDirection(0, -1), 0, 1e-4, "-Z direction has 0 yaw")
+Runner.assertNear(PlotWanderController.YawForDirection(1, 0), -math.pi * 0.5, 1e-4, "+X direction has -pi/2 yaw")
+Runner.assertNear(PlotWanderController.YawForDirection(-1, 0), math.pi * 0.5, 1e-4, "-X direction has +pi/2 yaw")
+
+local limX, limZ = PlotWanderController.ComputeLocalLimits(Vector3.new(38, 1, 44), Vector3.new(4, 4, 4))
+Runner.assertNear(limX, 14.8, 1e-4, "ComputeLocalLimits X insets 38-stud floor by 2.2 + petRadius")
+Runner.assertNear(limZ, 17.5, 1e-4, "ComputeLocalLimits Z insets 44-stud floor by 2.5 + petRadius")
+
+local tinyX, tinyZ = PlotWanderController.ComputeLocalLimits(Vector3.new(3, 1, 3), Vector3.new(10, 10, 10))
+Runner.assertTrue(tinyX > 0 and tinyX <= 1.5, "Tiny floor ComputeLocalLimits stays positive within floor half-width")
+Runner.assertTrue(tinyZ > 0 and tinyZ <= 1.5, "Tiny floor ComputeLocalLimits stays positive within floor half-depth")
+
+local rng = Random.new(42)
+for i = 1, 20 do
+	local tgt = PlotWanderController.PickTargetLocal(Vector3.new(0, 0, 0), limX, limZ, { Vector3.new(10, 0, 10) }, rng)
+	Runner.assertTrue(math.abs(tgt.X) <= limX + 1e-4 and math.abs(tgt.Z) <= limZ + 1e-4, "PickTargetLocal stays inside limits #" .. i)
+end
+
+local agent = {
+	model = nil,
+	plotModel = nil,
+	floor = nil,
+	groundY = 1450,
+	limitX = limX,
+	limitZ = limZ,
+	localPos = Vector3.new(0, 0, 0),
+	localTarget = Vector3.new(0, 0, 0),
+	localYaw = 0,
+	baseSpeed = 5.0,
+	walkSpeed = 5.0,
+	state = "idle" :: "idle" | "walk",
+	timer = 0.25,
+}
+local movedIdle, modeIdle = PlotWanderController.StepAgent(agent, 0.1, rng)
+Runner.assertEq(movedIdle, false, "Idle pet does not move before timer expires")
+Runner.assertEq(modeIdle, nil, "Idle pet does not change motion before timer expires")
+
+local _, modeStartWalk, speedWalk = PlotWanderController.StepAgent(agent, 0.2, rng)
+Runner.assertEq(agent.state, "walk", "Pet transitions to walk after idle timer")
+Runner.assertEq(modeStartWalk, "walk", "StepAgent signals walk mode on transition")
+Runner.assertTrue((speedWalk or 0) > 0, "StepAgent returns positive walk speed")
+
+local arrived = false
+for _ = 1, 200 do
+	local moved, nextMode = PlotWanderController.StepAgent(agent, 0.05, rng)
+	Runner.assertTrue(math.abs(agent.localPos.X) <= limX + 1e-4 and math.abs(agent.localPos.Z) <= limZ + 1e-4, "Walking pet remains inside fence limits")
+	if nextMode == "idle" then
+		arrived = true
+		Runner.assertEq(agent.state, "idle", "Pet returns to idle upon arrival")
+		break
+	end
+	Runner.assertTrue(moved, "Walking pet moves each step until arrival")
+end
+Runner.assertTrue(arrived, "Walking pet reaches its plot target cleanly")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")
