@@ -330,4 +330,79 @@ function GuardianFightMath.DefeatSpiralSample(alpha: number): DefeatSpiral
 	}
 end
 
+GuardianFightMath.ORB_DROP_DURATION = 0.75
+GuardianFightMath.ORB_HATCH_DURATION = 0.50
+GuardianFightMath.PET_POPIN_DURATION = 0.35
+
+export type OrbDropResult = {
+	pos: Vector3,
+	bounceIndex: number,
+}
+
+-- Golden orb arcs from burstPos down onto padPos with 2 diminishing bounces,
+-- settling at padPos + (0, 1.5, 0) ready to hatch.
+function GuardianFightMath.OrbDropSample(alpha: number, startPos: Vector3, padPos: Vector3): OrbDropResult
+	local a = math.clamp(alpha, 0, 1)
+	local restPos = padPos + Vector3.new(0, 1.5, 0)
+	local horizT = smoothstep(math.min(a / 0.48, 1))
+	local horizX = startPos.X + (restPos.X - startPos.X) * horizT
+	local horizZ = startPos.Z + (restPos.Z - startPos.Z) * horizT
+	local y: number
+	local bounceIndex = 0
+	if a < 0.48 then
+		-- Initial drop onto pad
+		local u = a / 0.48
+		local fall = u * u
+		y = startPos.Y + (padPos.Y + 0.9 - startPos.Y) * fall
+		bounceIndex = 0
+	elseif a < 0.78 then
+		-- First big bounce
+		local u = (a - 0.48) / 0.30
+		y = (padPos.Y + 0.9) + math.sin(u * math.pi) * 5.2
+		bounceIndex = 1
+	else
+		-- Second smaller hop settling to restPos.Y
+		local u = (a - 0.78) / 0.22
+		local baseH = (padPos.Y + 0.9) + (restPos.Y - (padPos.Y + 0.9)) * u
+		y = baseH + math.sin(u * math.pi) * 2.1
+		bounceIndex = 2
+	end
+	return {
+		pos = Vector3.new(horizX, y, horizZ),
+		bounceIndex = bounceIndex,
+	}
+end
+
+-- Squash-and-stretch spring scale curve (0.2 -> 1.18 overshoot -> 1.0).
+function GuardianFightMath.PetPopScale(alpha: number): number
+	local a = math.clamp(alpha, 0, 1)
+	if a <= 0 then
+		return 0.2
+	elseif a >= 1 then
+		return 1.0
+	elseif a < 0.65 then
+		local u = a / 0.65
+		local easeOut = 1 - (1 - u) * (1 - u)
+		return 0.2 + 0.98 * easeOut
+	else
+		local u = (a - 0.65) / 0.35
+		return 1.18 - 0.18 * smoothstep(u)
+	end
+end
+
+-- Gentle +/-18 deg horizontal orbit around padPos, aiming slightly lower so
+-- the 3D pet sits in the upper-center viewport above the lower reward card.
+function GuardianFightMath.ShowcaseOrbitCamera(elapsed: number, padPos: Vector3, baseCamPos: Vector3): (Vector3, Vector3)
+	local t = math.max(0, elapsed)
+	local offset = baseCamPos - padPos
+	local angle = math.sin(t * 0.95) * math.rad(18)
+	local c = math.cos(angle)
+	local s = math.sin(angle)
+	local rx = offset.X * c - offset.Z * s
+	local rz = offset.X * s + offset.Z * c
+	local camPos = Vector3.new(padPos.X + rx, baseCamPos.Y + math.sin(t * 1.4) * 0.25, padPos.Z + rz)
+	local lookPos = padPos + Vector3.new(0, 1.35, 0)
+	return camPos, lookPos
+end
+
 return GuardianFightMath
