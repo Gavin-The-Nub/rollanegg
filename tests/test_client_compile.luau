@@ -17,6 +17,7 @@ local CLIENT_FILES = {
 	"RollVFX.luau",
 	"BossRigAnimator.luau",
 	"GuardianClashUI.luau",
+	"BattleArenaStage.luau",
 	"GuardianFightDirector.luau",
 	"RollController.luau",
 	"PlotController.luau",
