@@ -754,4 +754,12 @@ for _, entry in ipairs(playedSfx) do
 	Runner.assertTrue(mockSoundsConfig.Get(entry.name) ~= nil, "BossFightSFX sound exists in SoundsConfig: " .. entry.name)
 end
 
+-- 12. Static verification for UIStyle-aligned GuardianClashUI
+local clashUiSrc = fs.readFile(CLIENT_DIR .. "/GuardianClashUI.luau")
+Runner.assertTrue(string.find(clashUiSrc, "FlashScreen", 1, true) ~= nil, "GuardianClashUI must expose FlashScreen")
+Runner.assertTrue(string.find(clashUiSrc, "SetComboStreak", 1, true) ~= nil, "GuardianClashUI must expose SetComboStreak")
+Runner.assertTrue(string.find(clashUiSrc, "AddSunrays", 1, true) ~= nil, "GuardianClashUI must use UIStyle.AddSunrays")
+Runner.assertTrue(string.find(clashUiSrc, "AddStuds", 1, true) ~= nil, "GuardianClashUI must use UIStyle.AddStuds")
+Runner.assertTrue(string.find(clashUiSrc, "GlossButton", 1, true) ~= nil, "GuardianClashUI must use UIStyle.GlossButton")
+
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")
