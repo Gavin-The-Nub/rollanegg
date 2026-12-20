@@ -259,7 +259,11 @@ function GuardianFightDirector.Run(
 		local beamBias = 0
 		local lastBeamFrac = 0.5
 
+		local clashActive = true
 		local function onTap()
+			if not clashActive then
+				return
+			end
 			tapCount += 1
 			lastTapTime = os.clock()
 			ui:PulseTap()
@@ -338,7 +342,9 @@ function GuardianFightDirector.Run(
 			end
 			wasBossPulseActive = pulse.active
 			if pulse.active then
-				beamBias = math.min(beamBias, -0.06 * pulse.blastProgress)
+				if (now - lastTapTime) > 0.18 then
+					beamBias = math.max(-0.08, beamBias - 0.25 * pulse.blastProgress * dt)
+				end
 			else
 				beamBias *= math.exp(-6 * dt)
 			end
@@ -408,6 +414,8 @@ function GuardianFightDirector.Run(
 
 			RunService.RenderStepped:Wait()
 		end
+
+		clashActive = false
 
 		local okInvoke, resolveRes = pcall(function()
 			return ResolveClashRF:InvokeServer(rollId, tapCount)
