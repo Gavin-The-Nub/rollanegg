@@ -12,13 +12,23 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local AreasConfig = require(Config:WaitForChild("AreasConfig"))
 local TrailsConfig = require(Config:WaitForChild("TrailsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
+local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
+local AnimalVisuals = require(Shared:WaitForChild("AnimalVisuals"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
+local PetRoll = require(Shared:WaitForChild("PetRoll"))
 local EggHatchMath = require(Shared:WaitForChild("EggHatchMath"))
 local RollMeterMath = require(Shared:WaitForChild("RollMeterMath"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local ThrowAnimMath = require(Shared:WaitForChild("ThrowAnimMath"))
+local RollFXMath = require(Shared:WaitForChild("RollFXMath"))
+local SurfMath = require(Shared:WaitForChild("SurfMath"))
+local GuardianFightMath = require(Shared:WaitForChild("GuardianFightMath"))
+local AreaBanner = require(script.Parent:WaitForChild("AreaBanner"))
 local ClientState = require(script.Parent:WaitForChild("ClientState"))
 local ClientAudio = require(script.Parent:WaitForChild("ClientAudio"))
+local LuckMeter = require(script.Parent:WaitForChild("LuckMeter"))
+local RollVFX = require(script.Parent:WaitForChild("RollVFX"))
+local GuardianFightDirector = require(script.Parent:WaitForChild("GuardianFightDirector"))
 local UIStyle = require(script.Parent:WaitForChild("UIStyle"))
 
 local RollStart = Remotes:WaitForChild("Roll_Start") :: RemoteFunction
@@ -28,8 +38,8 @@ local RollController = {}
 local isRolling = false
 local isAiming = false
 
-local function playRollSound(name: string, volumeOverride: number?, pitchOverride: number?)
-	ClientAudio.PlaySound(name, volumeOverride, pitchOverride)
+local function playRollSound(name: string, volumeOverride: number?, pitchOverride: number?, startPosition: number?)
+	ClientAudio.PlaySound(name, volumeOverride, pitchOverride, startPosition)
 end
 
 type CharRig = {
@@ -95,6 +105,9 @@ local function getHandThrowPosition(rig: CharRig, fallbackPos: Vector3): Vector3
 end
 
 local function attachTrail(targetPart: BasePart, trailCfg: any)
+	if not trailCfg then
+		return
+	end
 	local a0 = Instance.new("Attachment")
 	a0.Name = "RollTrailA0"
 	a0.Position = Vector3.new(0, 1.5, 0)
@@ -142,11 +155,6 @@ local function spawnZoneEggVisual(zone: any, trailCfg: any): Instance
 				desc.CanCollide = false
 				desc.CanQuery = false
 				desc.CanTouch = false
-				if zone.Index >= 3 and desc.Name ~= "Band" then
-					desc.Color = desc.Color:Lerp(zone.Color, 0.55)
-				elseif desc.Name == "Band" or desc.Name == "Spot" then
-					desc.Color = accent
-				end
 			end
 		end
 		if style.Glow then
@@ -166,6 +174,11 @@ local function spawnZoneEggVisual(zone: any, trailCfg: any): Instance
 			end
 			attachTrail(anchor, trailCfg)
 		end
+		local _, size = model:GetBoundingBox()
+		local maxDim = math.max(0.1, size.X, size.Y, size.Z)
+		local baseScale = 4.2 / maxDim
+		model:SetAttribute("BaseScale", baseScale)
+		model:ScaleTo(baseScale)
 		model.Parent = Workspace
 		return model
 	end
@@ -211,246 +224,26 @@ local function getAnchorPart(inst: Instance): BasePart?
 	return nil
 end
 
-local function emitBurst(pos: Vector3, opts: {
-	Texture: string?,
-	Color: any?,
-	Size: NumberSequence?,
-	Transparency: NumberSequence?,
-	Lifetime: NumberRange?,
-	Speed: NumberRange?,
-	Spread: Vector2?,
-	Acceleration: Vector3?,
-	LightEmission: number?,
-	Count: number?,
-})
-	local part = Instance.new("Part")
-	part.Name = "HatchBurst"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.Transparency = 1
-	part.Size = Vector3.new(1, 1, 1)
-	part.Position = pos
-	part.Parent = Workspace
-
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Texture = opts.Texture or "rbxasset://textures/particles/sparkles_main.dds"
-	if typeof(opts.Color) == "ColorSequence" then
-		emitter.Color = opts.Color
-	else
-		emitter.Color = ColorSequence.new(opts.Color or Color3.new(1, 1, 1))
+local function setVisualScale(inst: Instance, scale: number)
+	if inst:IsA("Model") then
+		local baseScale = inst:GetAttribute("BaseScale")
+		local mult = if typeof(baseScale) == "number" then baseScale else 1
+		inst:ScaleTo(math.max(0.05, scale * mult))
+	elseif inst:IsA("BasePart") then
+		local base = inst:GetAttribute("BaseSize")
+		if typeof(base) ~= "Vector3" then
+			base = inst.Size
+			inst:SetAttribute("BaseSize", base)
+		end
+		inst.Size = (base :: Vector3) * scale
 	end
-	emitter.Size = opts.Size or NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.2, 1.2),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Transparency = opts.Transparency or NumberSequence.new(0.1)
-	emitter.Lifetime = opts.Lifetime or NumberRange.new(0.6, 1.2)
-	emitter.Speed = opts.Speed or NumberRange.new(8, 16)
-	emitter.SpreadAngle = opts.Spread or Vector2.new(180, 180)
-	emitter.Acceleration = opts.Acceleration or Vector3.new(0, 0, 0)
-	emitter.LightEmission = if opts.LightEmission ~= nil then opts.LightEmission else 1
-	emitter.Rotation = NumberRange.new(0, 360)
-	emitter.RotSpeed = NumberRange.new(-120, 120)
-	emitter.Rate = 0
-	emitter.Parent = part
-	emitter:Emit(opts.Count or 30)
-
-	task.delay(3, function()
-		if part.Parent then
-			part:Destroy()
-		end
-	end)
 end
 
-local function spawnShard(pos: Vector3, eggHeight: number, mainColor: Color3, accentColor: Color3, speed: number, lifetime: number)
-	local sz = eggHeight * (0.08 + math.random() * 0.07)
-	local part = Instance.new("Part")
-	part.Name = "EggShard"
-	part.Size = Vector3.new(sz, sz * 0.35, sz * (0.7 + math.random() * 0.5))
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = mainColor:Lerp(accentColor, math.random() * 0.65)
-	part.CanCollide = true
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.CFrame = CFrame.new(pos) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
-	part.Parent = Workspace
+local emitBurst = RollVFX.EmitBurst
+local spawnLandingFX = RollVFX.SpawnLandingFX
+local spawnCrackFX = RollVFX.SpawnCrackFX
+local spawnExplodeFX = RollVFX.SpawnExplodeFX
 
-	local dir = Vector3.new(math.random() - 0.5, 0.6 + math.random() * 0.8, math.random() - 0.5)
-	if dir.Magnitude > 1e-4 then
-		part.AssemblyLinearVelocity = dir.Unit * speed
-	end
-	part.AssemblyAngularVelocity = Vector3.new(math.random(-20, 20), math.random(-20, 20), math.random(-20, 20))
-
-	task.delay(lifetime, function()
-		if part.Parent then
-			TweenService:Create(part, TweenInfo.new(0.5), {
-				Transparency = 1,
-				Size = part.Size * 0.3,
-			}):Play()
-			task.delay(0.55, function()
-				if part.Parent then
-					part:Destroy()
-				end
-			end)
-		end
-	end)
-end
-
-local function spawnLandingFX(spot: Vector3, eggHeight: number, glowColor: Color3)
-	emitBurst(spot + Vector3.new(0, 0.3, 0), {
-		Texture = "rbxasset://textures/particles/smoke_main.dds",
-		Count = 16,
-		LightEmission = 0,
-		Color = Color3.fromRGB(235, 230, 220),
-		Speed = NumberRange.new(6, 12),
-		Spread = Vector2.new(10, 180),
-		Lifetime = NumberRange.new(0.5, 0.9),
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.4),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(1, 3),
-		}),
-	})
-
-	local ring = Instance.new("Part")
-	ring.Name = "EggLandRing"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = glowColor
-	ring.Transparency = 0.3
-	ring.Size = Vector3.new(0.15, 1, 1)
-	ring.CFrame = CFrame.new(spot + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.pi * 0.5)
-	ring.Parent = Workspace
-	TweenService:Create(ring, TweenInfo.new(0.6, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-		Transparency = 1,
-		Size = Vector3.new(0.15, eggHeight * 3, eggHeight * 3),
-	}):Play()
-	task.delay(0.7, function()
-		if ring.Parent then
-			ring:Destroy()
-		end
-	end)
-end
-
-local function spawnCrackFX(center: Vector3, eggHeight: number, mainColor: Color3, accentColor: Color3)
-	local crackPos = center + Vector3.new(0, eggHeight * 0.1, 0)
-	for _ = 1, 2 do
-		local off = Vector3.new(
-			(math.random() - 0.5) * eggHeight * 0.4,
-			eggHeight * 0.2,
-			(math.random() - 0.5) * eggHeight * 0.4
-		)
-		spawnShard(crackPos + off, eggHeight, mainColor, accentColor, 10 + math.random() * 6, 1.2)
-	end
-	emitBurst(crackPos, {
-		Count = 10,
-		Color = accentColor,
-		Speed = NumberRange.new(4, 9),
-		Lifetime = NumberRange.new(0.4, 0.8),
-	})
-end
-
-local function spawnExplodeFX(center: Vector3, spot: Vector3, eggHeight: number, mainColor: Color3, accentColor: Color3)
-	for _ = 1, 16 do
-		local off = Vector3.new(
-			(math.random() - 0.5) * eggHeight * 0.5,
-			(math.random() - 0.3) * eggHeight * 0.5,
-			(math.random() - 0.5) * eggHeight * 0.5
-		)
-		spawnShard(center + off, eggHeight, mainColor, accentColor, 18 + math.random() * 16, 1.6 + math.random() * 0.6)
-	end
-
-	emitBurst(center, {
-		Count = 70,
-		Color = ColorSequence.new(accentColor, Color3.new(1, 1, 1)),
-		Speed = NumberRange.new(14, 30),
-		Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0),
-			NumberSequenceKeypoint.new(0.15, 1.8),
-			NumberSequenceKeypoint.new(1, 0),
-		}),
-	})
-	emitBurst(center, {
-		Texture = "rbxasset://textures/particles/smoke_main.dds",
-		Count = 20,
-		LightEmission = 0.3,
-		Color = Color3.fromRGB(255, 250, 240),
-		Speed = NumberRange.new(6, 14),
-		Lifetime = NumberRange.new(0.7, 1.3),
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.3),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 2),
-			NumberSequenceKeypoint.new(1, 6),
-		}),
-	})
-
-	local flashBall = Instance.new("Part")
-	flashBall.Name = "EggExplodeFlash"
-	flashBall.Shape = Enum.PartType.Ball
-	flashBall.Anchored = true
-	flashBall.CanCollide = false
-	flashBall.CanQuery = false
-	flashBall.CanTouch = false
-	flashBall.Material = Enum.Material.Neon
-	flashBall.Color = Color3.new(1, 1, 1):Lerp(accentColor, 0.3)
-	flashBall.Size = Vector3.new(1, 1, 1) * eggHeight
-	flashBall.Position = center
-	flashBall.Parent = Workspace
-	TweenService:Create(flashBall, TweenInfo.new(0.45, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-		Transparency = 1,
-		Size = Vector3.new(1, 1, 1) * eggHeight * 3.2,
-	}):Play()
-
-	local shockRing = Instance.new("Part")
-	shockRing.Name = "EggExplodeRing"
-	shockRing.Shape = Enum.PartType.Cylinder
-	shockRing.Anchored = true
-	shockRing.CanCollide = false
-	shockRing.CanQuery = false
-	shockRing.CanTouch = false
-	shockRing.Material = Enum.Material.Neon
-	shockRing.Color = accentColor
-	shockRing.Transparency = 0.1
-	shockRing.Size = Vector3.new(0.2, eggHeight, eggHeight)
-	shockRing.CFrame = CFrame.new(spot + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi * 0.5)
-	shockRing.Parent = Workspace
-	TweenService:Create(shockRing, TweenInfo.new(0.8, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-		Transparency = 1,
-		Size = Vector3.new(0.2, eggHeight * 8, eggHeight * 8),
-	}):Play()
-
-	local pointLight = Instance.new("PointLight")
-	pointLight.Color = accentColor
-	pointLight.Range = eggHeight * 6
-	pointLight.Brightness = 10
-	pointLight.Parent = flashBall
-	TweenService:Create(pointLight, TweenInfo.new(1, Enum.EasingStyle.Quad), {
-		Brightness = 0,
-	}):Play()
-
-	task.delay(1.2, function()
-		if flashBall.Parent then
-			flashBall:Destroy()
-		end
-		if shockRing.Parent then
-			shockRing:Destroy()
-		end
-	end)
-end
 
 local function spawnHatchAnimal(pet: any, spot: Vector3, faceTowards: Vector3, rarityColor: Color3): (Model, number, number, Vector3)
 	local animalsFolder = ReplicatedStorage:FindFirstChild("Animals")
@@ -461,22 +254,17 @@ local function spawnHatchAnimal(pet: any, spot: Vector3, faceTowards: Vector3, r
 	if tpl and tpl:IsA("Model") then
 		model = tpl:Clone()
 		model.Name = "HatchRevealPet"
-		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				desc.CanCollide = false
-				desc.CanQuery = false
-				desc.CanTouch = false
-			elseif desc:IsA("AnimationController") then
-				desc:Destroy()
-			end
-		end
+		AnimalVisuals.PrepareRigForWorld(model)
 		local _, sz = model:GetBoundingBox()
 		local maxDim = math.max(sz.X, sz.Y, sz.Z)
-		local sizeScale = math.max(1, (pet and pet.size) or 1)
-		local visualSize = 5.2 * (1 + math.min(math.log(sizeScale) / math.log(1.5), 6) * 0.22)
+		local visualSize = 5.2 * AnimalVisuals.GetVisualSizeMultiplier(pet, "hatch")
 		if maxDim > 0.05 then
 			model:ScaleTo(model:GetScale() * (visualSize / maxDim))
+		end
+		local mutName = pet and pet.mutation
+		if typeof(mutName) == "string" and mutName ~= "" and mutName ~= "None" then
+			local mutCfg = MutationsConfig.Get(mutName)
+			AnimalVisuals.ApplyMutation(model, mutName, mutCfg, { addHighlight = false })
 		end
 	else
 		model = Instance.new("Model")
@@ -518,6 +306,7 @@ local function spawnHatchAnimal(pet: any, spot: Vector3, faceTowards: Vector3, r
 	local targetScale = model:GetScale()
 	model:ScaleTo(math.max(0.01, targetScale * 0.05))
 	model.Parent = Workspace
+	AnimalVisuals.PlayClip(model, "Spawn")
 	return model, targetScale, bottomOffset, boxSize
 end
 
@@ -663,73 +452,92 @@ function RollController.Init(rootGui: ScreenGui)
 	})
 	skipBtn.Visible = false
 
-	-- Hatch Reveal Banner (styled like RevealCard)
-	local hatchCard = Instance.new("Frame")
-	hatchCard.Size = UDim2.fromOffset(450, 156)
-	hatchCard.Position = UDim2.new(0.5, 0, 0.88, 0)
-	hatchCard.AnchorPoint = Vector2.new(0.5, 1)
-	hatchCard.BackgroundColor3 = Color3.new(1, 1, 1)
-	hatchCard.BackgroundTransparency = 0.14
-	hatchCard.ZIndex = 20
-	hatchCard.Visible = false
-	hatchCard.Parent = rootGui
-	UIStyle.Corner(hatchCard, 18)
-	local hStroke = UIStyle.Stroke(hatchCard, 4, Color3.new(1, 1, 1))
-	UIStyle.Gradient(hatchCard, UIStyle.Colors.PanelA, UIStyle.Colors.PanelB, 90)
+	-- Floating Reveal Overlay (matches clean centered pet reveal with stats above/below)
+	local revealFrame = Instance.new("Frame")
+	revealFrame.Name = "HatchRevealOverlay"
+	revealFrame.Size = UDim2.fromScale(1, 1)
+	revealFrame.BackgroundTransparency = 1
+	revealFrame.ZIndex = 20
+	revealFrame.Visible = false
+	revealFrame.Parent = rootGui
+
+	local hatchTitle = Instance.new("TextLabel")
+	hatchTitle.Name = "PetNameLabel"
+	hatchTitle.Size = UDim2.fromScale(0.76, 0.095)
+	hatchTitle.Position = UDim2.fromScale(0.5, 0.13)
+	hatchTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+	hatchTitle.BackgroundTransparency = 1
+	hatchTitle.FontFace = UIStyle.Font
+	hatchTitle.TextColor3 = Color3.new(1, 1, 1)
+	hatchTitle.TextScaled = true
+	hatchTitle.ZIndex = 21
+	hatchTitle.Parent = revealFrame
+	local hatchTitleStroke = Instance.new("UIStroke")
+	hatchTitleStroke.Thickness = 5
+	hatchTitleStroke.Color = UIStyle.Colors.StrokeDark
+	hatchTitleStroke.Parent = hatchTitle
 
 	local hatchMut = Instance.new("TextLabel")
-	hatchMut.Size = UDim2.fromScale(0.92, 0.18)
-	hatchMut.Position = UDim2.fromScale(0.04, 0.06)
+	hatchMut.Name = "PetRarityLabel"
+	hatchMut.Size = UDim2.fromScale(0.65, 0.045)
+	hatchMut.Position = UDim2.fromScale(0.5, 0.205)
+	hatchMut.AnchorPoint = Vector2.new(0.5, 0.5)
 	hatchMut.BackgroundTransparency = 1
 	hatchMut.FontFace = UIStyle.Font
 	hatchMut.TextScaled = true
 	hatchMut.TextColor3 = Color3.fromRGB(255, 220, 95)
 	hatchMut.ZIndex = 21
-	hatchMut.Parent = hatchCard
-	UIStyle.Stroke(hatchMut, 2.5)
-
-	local hatchTitle = Instance.new("TextLabel")
-	hatchTitle.Size = UDim2.fromScale(0.92, 0.34)
-	hatchTitle.Position = UDim2.fromScale(0.04, 0.24)
-	hatchTitle.BackgroundTransparency = 1
-	hatchTitle.FontFace = UIStyle.Font
-	hatchTitle.TextScaled = true
-	hatchTitle.ZIndex = 21
-	hatchTitle.Parent = hatchCard
-	local hatchTitleStroke = Instance.new("UIStroke")
-	hatchTitleStroke.Thickness = 3.5
-	hatchTitleStroke.Color = UIStyle.Colors.StrokeDark
-	hatchTitleStroke.Parent = hatchTitle
+	hatchMut.Parent = revealFrame
+	UIStyle.Stroke(hatchMut, 3.5, UIStyle.Colors.StrokeDark)
 
 	local hatchBody = Instance.new("TextLabel")
-	hatchBody.Size = UDim2.fromScale(0.92, 0.36)
-	hatchBody.Position = UDim2.fromScale(0.04, 0.60)
+	hatchBody.Name = "PetIncomeLabel"
+	hatchBody.Size = UDim2.fromScale(0.68, 0.068)
+	hatchBody.Position = UDim2.fromScale(0.5, 0.745)
+	hatchBody.AnchorPoint = Vector2.new(0.5, 0.5)
 	hatchBody.BackgroundTransparency = 1
 	hatchBody.FontFace = UIStyle.Font
 	hatchBody.TextColor3 = UIStyle.Colors.MoneyText
 	hatchBody.TextScaled = true
 	hatchBody.TextWrapped = true
 	hatchBody.ZIndex = 21
-	hatchBody.Parent = hatchCard
+	hatchBody.Parent = revealFrame
 	local bodyStroke = Instance.new("UIStroke")
-	bodyStroke.Thickness = 2.5
+	bodyStroke.Thickness = 4
 	bodyStroke.Color = UIStyle.Colors.StrokeDark
 	bodyStroke.Parent = hatchBody
 
+	local hatchSizeLbl = Instance.new("TextLabel")
+	hatchSizeLbl.Name = "PetSizeLabel"
+	hatchSizeLbl.Size = UDim2.fromScale(0.55, 0.056)
+	hatchSizeLbl.Position = UDim2.fromScale(0.5, 0.815)
+	hatchSizeLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+	hatchSizeLbl.BackgroundTransparency = 1
+	hatchSizeLbl.FontFace = UIStyle.Font
+	hatchSizeLbl.TextColor3 = Color3.new(1, 1, 1)
+	hatchSizeLbl.TextScaled = true
+	hatchSizeLbl.ZIndex = 21
+	hatchSizeLbl.Parent = revealFrame
+	local sizeLblStroke = Instance.new("UIStroke")
+	sizeLblStroke.Thickness = 4
+	sizeLblStroke.Color = UIStyle.Colors.StrokeDark
+	sizeLblStroke.Parent = hatchSizeLbl
+
 	local continueHint = UIStyle.Text({
 		Parent = rootGui,
-		Text = "Click or tap to continue",
-		Size = UDim2.fromOffset(270, 28),
-		Position = UDim2.new(0.5, 0, 0.96, 0),
+		Text = "CLICK TO CONTINUE",
+		Size = UDim2.fromScale(0.5, 0.038),
+		Position = UDim2.new(0.5, 0, 0.945, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		StrokeThickness = 2.5,
+		StrokeThickness = 3.5,
 		ZIndex = 22,
 	})
-	continueHint.TextTransparency = 0.2
+	continueHint.TextTransparency = 0.05
 	continueHint.Visible = false
 
 	local meterVal = 0.5
 	local meterStartTime = 0
+	local lastMeterStep = -1
 	local skipRequested = false
 	local requiresExitFromStrip = false
 	local stripCooldownUntil = 0
@@ -810,6 +618,7 @@ function RollController.Init(rootGui: ScreenGui)
 		end
 		restoreAimCharacter(session, true)
 		restoreAimCamera(session)
+		ClientAudio.SetMusicTrack("Music")
 		ClientState.SetHudVisible(true)
 		requiresExitFromStrip = true
 		stripCooldownUntil = os.clock() + 0.65
@@ -822,6 +631,11 @@ function RollController.Init(rootGui: ScreenGui)
 				return
 			end
 			meterVal = RollMeterMath.Position(os.clock() - meterStartTime)
+			local meterStep = math.floor(meterVal * 6)
+			if meterStep ~= lastMeterStep then
+				lastMeterStep = meterStep
+				playRollSound("ThrowMeterTick", 0.25, meterVal * 0.5 + 0.9)
+			end
 			local yScale = 0.93 - meterVal * 0.86
 			sliderPill.Position = UDim2.fromScale(0.5, yScale)
 			local bonus = RollMeterMath.BonusStuds(meterVal)
@@ -859,12 +673,26 @@ function RollController.Init(rootGui: ScreenGui)
 
 		local rating = RollMeterMath.RatingFor(meterVal)
 		local bonus = RollMeterMath.BonusStuds(meterVal)
+		playRollSound("ButtonClick", 0.8, 0.9 + meterVal * 0.5)
+		if meterVal >= 0.92 then
+			playRollSound("LevelUp", 0.5, 1.3)
+		end
 		ClientState.Notify(("%s  +%d Power"):format(rating.Text, bonus), rating.Color)
 
+		local char = session.char
 		local eggVisual: Instance? = session.previewEgg
 		local hatchPetVisual: Model? = nil
 		local fxGui: ScreenGui? = nil
-		local rollZoneBanner: TextLabel? = nil
+		local cineGui: ScreenGui? = nil
+		local rollDust: any = nil
+		local speedLines: any = nil
+		local popDim: any = nil
+		local sunbeams: any = nil
+		local luckMeter: any = nil
+		local areaBanner: any = nil
+		local surfMount: RollVFX.SurfMountHandle? = nil
+		local surfBuddies: RollVFX.SurfBuddiesHandle? = nil
+		local windLoop: ClientAudio.SoundLoopHandle? = nil
 		local inputConn: RBXScriptConnection? = nil
 		local animSteppedConn: RBXScriptConnection? = nil
 		local charRestored = false
@@ -899,28 +727,131 @@ function RollController.Init(rootGui: ScreenGui)
 				rollDone = true
 			end)
 
-			local musicFolder = ReplicatedStorage:FindFirstChild("Music")
-			local throwSfx = if musicFolder then musicFolder:FindFirstChild("ThrowSequence") else nil
-			local sfxMult = ClientAudio.GetSoundsMultiplier()
-			if throwSfx and throwSfx:IsA("Sound") and sfxMult > 0 then
-				throwSfx.Volume = 0.45 * sfxMult
-				throwSfx:Play()
-			end
-
 			local trailCfg = TrailsConfig.Get(ClientState.Data.EquippedTrail)
 			local activeZone = AreasConfig.Get(1)
 			if not eggVisual or not eggVisual.Parent then
 				eggVisual = spawnZoneEggVisual(activeZone, trailCfg)
 			end
 
-			-- Phase 0: Play exact Throw animation from Throw Food For Animals until Throw release marker
-			local throwStart = os.clock()
+			-- Presentation mode: full runs a wind-up cutscene, short skips straight to the throw
+			local isShortCutscene = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Cutscenes == "Short"
+			local standPos = session.standPos
+			local windupDur = if isShortCutscene or not cam then 0 else RollFXMath.WINDUP_DURATION
 			local releaseTime = ThrowAnimMath.THROW_RELEASE_TIME
 			local animLength = ThrowAnimMath.THROW_LENGTH
+
+			-- Cinematic overlay (letterbox bars + speed lines), lives for the whole roll
+			do
+				local lp = Players.LocalPlayer
+				local pg = if lp then lp:FindFirstChildOfClass("PlayerGui") else nil
+				local cine = Instance.new("ScreenGui")
+				cine.Name = "RollCinematic"
+				cine.IgnoreGuiInset = true
+				cine.ResetOnSpawn = false
+				cine.DisplayOrder = 170
+				cine.Parent = pg or rootGui.Parent
+				cineGui = cine
+				for _, isTop in ipairs({ true, false }) do
+					local bar = Instance.new("Frame")
+					bar.Name = if isTop then "CineTop" else "CineBottom"
+					bar.Size = UDim2.new(1.2, 0, 0.11, 0)
+					bar.AnchorPoint = Vector2.new(0, if isTop then 0 else 1)
+					bar.Position = if isTop then UDim2.new(-0.1, 0, -0.11, 0) else UDim2.new(-0.1, 0, 1.11, 0)
+					bar.BackgroundColor3 = Color3.new(0, 0, 0)
+					bar.BorderSizePixel = 0
+					bar.ZIndex = 3
+					bar.Parent = cine
+					if windupDur > 0 then
+						TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+							Position = if isTop then UDim2.new(-0.1, 0, 0, 0) else UDim2.new(-0.1, 0, 1, 0),
+						}):Play()
+					end
+				end
+			end
+
+			-- Phase -1: wind-up cutscene (camera sweeps to a low hero angle while the egg charges)
+			local chargeHl: Highlight? = nil
+			local chargeLight: PointLight? = nil
+			local function clearCharge()
+				if chargeHl then
+					chargeHl:Destroy()
+					chargeHl = nil
+				end
+				if chargeLight then
+					chargeLight:Destroy()
+					chargeLight = nil
+				end
+			end
+			if windupDur > 0 and cam then
+				local chargeColor = activeZone.Color or Color3.fromRGB(255, 230, 150)
+				local meterPower = 0.6 + 0.4 * meterVal
+				if eggVisual then
+					local hl = Instance.new("Highlight")
+					hl.Name = "ChargeGlow"
+					hl.DepthMode = Enum.HighlightDepthMode.Occluded
+					hl.FillColor = Color3.new(1, 1, 1):Lerp(chargeColor, 0.4)
+					hl.OutlineColor = chargeColor
+					hl.FillTransparency = 1
+					hl.OutlineTransparency = 1
+					hl.Adornee = eggVisual
+					hl.Parent = eggVisual
+					chargeHl = hl
+					local anchorPart = getAnchorPart(eggVisual)
+					if anchorPart then
+						local pl = Instance.new("PointLight")
+						pl.Color = chargeColor
+						pl.Range = 14
+						pl.Brightness = 0
+						pl.Shadows = false
+						pl.Parent = anchorPart
+						chargeLight = pl
+					end
+				end
+				playRollSound("CameraWhoosh", 0.45, 0.8)
+
+				local ringTimes = RollFXMath.WINDUP_RING_TIMES
+				local ringIdx = 1
+				local windupStart = os.clock()
+				while true do
+					local w = os.clock() - windupStart
+					local a = math.clamp(w / windupDur, 0, 1)
+					applyCharacterThrowPose(session.rig, 0)
+					local camPos, camLook, camFov = RollFXMath.WindupCamera(standPos, a, prevFov)
+					cam.CFrame = CFrame.lookAt(camPos, camLook)
+					cam.FieldOfView = camFov
+
+					local handPos = getHandThrowPosition(session.rig, standPos)
+					if eggVisual then
+						local jitter = a * a * 0.14 * meterPower
+						local jx = (math.random() - 0.5) * jitter
+						local jy = (math.random() - 0.5) * jitter
+						setVisualCFrame(eggVisual, CFrame.new(handPos + Vector3.new(jx, jy, 0)))
+					end
+					if chargeHl then
+						chargeHl.FillTransparency = 1 - 0.55 * a * meterPower
+						chargeHl.OutlineTransparency = 1 - 0.9 * math.min(1, a * 2)
+					end
+					if chargeLight then
+						chargeLight.Brightness = 7 * a * meterPower
+					end
+					while ringIdx <= #ringTimes and w >= ringTimes[ringIdx] do
+						RollVFX.SpawnChargeRing(handPos, camPos, chargeColor, 0.34, 6.5 + ringIdx * 0.6, 1.3)
+						playRollSound("ThrowMeterTick", 0.45, 0.85 + ringIdx * 0.22)
+						ringIdx += 1
+					end
+					if a >= 1 then
+						break
+					end
+					RunService.RenderStepped:Wait()
+				end
+			end
+
+			-- Phase 0: Play exact Throw animation from Throw Food For Animals until Throw release marker
+			local throwStart = os.clock()
 			local nextSmashIdx = 1
 			local smashTimes = ThrowAnimMath.SMASH_TIMES
-			local aimCamPos = session.standPos + Vector3.new(1.8, 2.4, 8.2)
-			local aimLookAt = session.standPos + Vector3.new(-0.4, 0.2, -32)
+			local aimCamPos = standPos + RollFXMath.AIM_OFFSET
+			local aimLookAt = standPos + RollFXMath.AIM_LOOK
 
 			animSteppedConn = RunService.Stepped:Connect(function()
 				if not charRestored then
@@ -933,8 +864,16 @@ function RollController.Init(rootGui: ScreenGui)
 				applyCharacterThrowPose(session.rig, math.min(elapsed, animLength))
 
 				while nextSmashIdx <= #smashTimes and elapsed >= smashTimes[nextSmashIdx] do
+					local smashIdx = nextSmashIdx
 					nextSmashIdx += 1
-					emitBurst(session.standPos + Vector3.new(0, -2.5, -1.5), {
+					if smashIdx == 1 then
+						playRollSound("CameraWhoosh", 0.4)
+					else
+						task.delay(0.05, function()
+							playRollSound("SpinWhoosh")
+						end)
+					end
+					emitBurst(standPos + Vector3.new(0, -2.5, -1.5), {
 						Texture = "rbxasset://textures/particles/smoke_main.dds",
 						Count = 10,
 						LightEmission = 0,
@@ -944,13 +883,23 @@ function RollController.Init(rootGui: ScreenGui)
 					})
 				end
 
-				local handPos = getHandThrowPosition(session.rig, session.standPos)
+				local handPos = getHandThrowPosition(session.rig, standPos)
 				if eggVisual then
 					setVisualCFrame(eggVisual, CFrame.new(handPos) * CFrame.Angles(-elapsed * 4, 0, 0))
 				end
+				if chargeLight then
+					chargeLight.Brightness = 7 * (0.6 + 0.4 * meterVal)
+				end
+
 				if cam then
-					local kick = math.sin(math.clamp(elapsed / releaseTime, 0, 1) * math.pi) * 0.6
-					cam.CFrame = CFrame.lookAt(aimCamPos + Vector3.new(0, 0, kick), aimLookAt)
+					if windupDur > 0 then
+						local camPos, camLook, camFov = RollFXMath.ThrowOrbitCamera(standPos, math.clamp(elapsed / releaseTime, 0, 1), prevFov)
+						cam.CFrame = CFrame.lookAt(camPos, camLook)
+						cam.FieldOfView = camFov
+					else
+						local kick = math.sin(math.clamp(elapsed / releaseTime, 0, 1) * math.pi) * 0.6
+						cam.CFrame = CFrame.lookAt(aimCamPos + Vector3.new(0, 0, kick), aimLookAt)
+					end
 				end
 
 				if elapsed >= releaseTime then
@@ -970,7 +919,19 @@ function RollController.Init(rootGui: ScreenGui)
 			end
 
 			trailCfg = TrailsConfig.Get(res.trailId or ClientState.Data.EquippedTrail)
-			local releaseHandPos = getHandThrowPosition(session.rig, session.standPos)
+			local releaseHandPos = getHandThrowPosition(session.rig, standPos)
+			clearCharge()
+
+			-- Release: one beat of hit-stop, then everything fires at once
+			if windupDur > 0 then
+				local holdStart = os.clock()
+				while os.clock() - holdStart < RollFXMath.HITSTOP_DURATION do
+					RunService.RenderStepped:Wait()
+				end
+				playRollSound("BassHit", 0.5, 1.15)
+			end
+			local releasePunchStart = os.clock()
+			playRollSound("ThrowWhoosh")
 			playRollSound("CameraWhoosh", 0.55)
 			emitBurst(releaseHandPos, {
 				Count = 18,
@@ -978,92 +939,316 @@ function RollController.Init(rootGui: ScreenGui)
 				Speed = NumberRange.new(8, 16),
 				Lifetime = NumberRange.new(0.25, 0.55),
 			})
+			RollVFX.SpawnShockwave(releaseHandPos, activeZone.Color or Color3.new(1, 1, 1), 10, 0.4)
 
-			local zoneBanner = UIStyle.Text({
-				Parent = rootGui,
-				Text = ("%s %s"):format(activeZone.Emoji, string.upper(activeZone.Name)),
-				Size = UDim2.fromOffset(380, 48),
-				Position = UDim2.new(0.5, 0, 0.08, 0),
-				AnchorPoint = Vector2.new(0.5, 0),
-				Color = activeZone.Color,
-				StrokeThickness = 3.5,
-				ZIndex = 30,
-			})
-			rollZoneBanner = zoneBanner
+			luckMeter = LuckMeter.new(rootGui)
+			areaBanner = AreaBanner.new(rootGui)
+			areaBanner:SetArea(activeZone)
+
+			if windLoop then
+				windLoop:Stop(0.3)
+				windLoop = nil
+			end
 
 			if cam then
 				cam.CameraType = Enum.CameraType.Scriptable
 			end
 
-			-- Phase 1: Roll down the mountain, evolving egg design as zones change
+			-- Phase 1: "Strike Bowl" roll down the mountain: lane touchdown, forward spin, cosmetic hook,
+			-- landing dust/squash on every contact, speed lines and a lagging chase camera.
 			skipBtn.Visible = true
+			windLoop = ClientAudio.LoopSound("WindLoop", 0)
 			local traj = res.trajectory
 			local duration = math.max(0.05, res.duration or 1)
+			local stepDt = duration / math.max(1, #traj - 1)
 			local startTime = os.clock()
-			while not skipRequested do
-				local elapsed = os.clock() - startTime
-				local animElapsed = releaseTime + elapsed
-				if not charRestored then
-					if animElapsed <= animLength then
-						applyCharacterThrowPose(session.rig, animElapsed)
-					else
-						ensureCharRestored()
-					end
-				end
-
-				local alpha = math.clamp(elapsed / duration, 0, 1)
-				local exactIdx = 1 + alpha * (#traj - 1)
-				local i0 = math.floor(exactIdx)
-				local i1 = math.min(#traj, i0 + 1)
-				local frac = exactIdx - i0
-				local p0 = traj[i0]
-				local p1 = traj[i1]
-				local pos = p0.pos:Lerp(p1.pos, frac)
-				if elapsed < 0.1 then
-					pos = releaseHandPos:Lerp(pos, math.clamp(elapsed / 0.1, 0, 1))
-				end
-				local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
-				local dist = if p0.dist and p1.dist then (p0.dist + (p1.dist - p0.dist) * frac) else (res.targetDistance * alpha)
-
-				local curZone = SlopeMath.GetZoneAtDistance(dist)
-				if curZone.Key ~= activeZone.Key then
-					activeZone = curZone
-					zoneBanner.Text = ("%s %s"):format(activeZone.Emoji, string.upper(activeZone.Name))
-					zoneBanner.TextColor3 = activeZone.Color
-					punchGui(zoneBanner, 0.28, 0.35)
-					playRollSound("TapBonusBurst", 0.45, 1.0 + math.min(0.6, (activeZone.Index or 1) * 0.04))
-					if eggVisual then
-						eggVisual:Destroy()
-					end
-					eggVisual = spawnZoneEggVisual(activeZone, trailCfg)
-					emitBurst(pos, {
-						Count = 24,
-						Color = activeZone.Color,
-						Speed = NumberRange.new(8, 18),
-						Lifetime = NumberRange.new(0.35, 0.7),
-					})
-				end
-
-				if eggVisual then
-					setVisualCFrame(eggVisual, CFrame.new(pos) * CFrame.Angles(-rot, 0, 0))
-				end
-				if cam then
-					local targetCamCf = CFrame.lookAt(pos + Vector3.new(14, 10, 20), pos + Vector3.new(0, 0, -12))
-					local camBlend = math.clamp(elapsed / 0.28, 0, 1)
-					if camBlend < 1 then
-						local startFollowCf = CFrame.lookAt(aimCamPos, aimLookAt)
-						cam.CFrame = startFollowCf:Lerp(targetCamCf, camBlend)
-					else
-						cam.CFrame = targetCamCf
-					end
-					local speedRamp = math.sin(math.clamp(alpha, 0, 1) * math.pi) * 10
-					cam.FieldOfView = prevFov + speedRamp
-				end
-				if alpha >= 1 then
-					break
-				end
-				RunService.RenderStepped:Wait()
+			local prevRollPos: Vector3? = nil
+			local lastFrameTime = startTime
+			local targetDistance = res.targetDistance or 0
+			local hookAmp = RollFXMath.HookAmplitude(targetDistance)
+			local hookSign = if math.random() < 0.5 then -1 else 1
+			local contactState = RollFXMath.NewContactState()
+			local lastImpact = 0
+			local lastImpactTime = -10
+			local smoothedSpeed = 0
+			local sfSmooth = 0
+			local camPosSmooth: Vector3? = nil
+			local camLookSmooth: Vector3? = nil
+			local shakeMag = 0
+			local appliedScale = 0.22
+			local zoneColor: Color3 = activeZone.Color or Color3.new(1, 1, 1)
+			local isLowGraphics = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Graphics == "Low"
+			local startMountCF = if session.rig and session.rig.hrp then session.rig.hrp.CFrame else CFrame.new(standPos)
+			surfMount = RollVFX.CreateSurfMount(char, startMountCF, zoneColor, isLowGraphics)
+			rollDust = RollVFX.CreateRollDust(zoneColor)
+			if cineGui then
+				speedLines = RollVFX.CreateSpeedLines(cineGui)
 			end
+			surfBuddies = RollVFX.SpawnSurfBuddies(ClientState.Data and ClientState.Data.EquippedSurfBuddies, zoneColor, isLowGraphics)
+			local alreadyFinalized = false
+			local activeClash = res.clash
+			local totalSurfStart = os.clock()
+
+			local function runTrajectorySegment(segTraj: { any }, segDuration: number, startAlphaIdx: number, hasPendingClash: boolean?)
+				local segStart = os.clock()
+				local segStepDt = segDuration / math.max(1, #segTraj - startAlphaIdx)
+				local alpha = 0
+				local simElapsed = 0
+				while not skipRequested do
+					local now = os.clock()
+					local dtF = math.clamp(now - lastFrameTime, 1 / 240, 0.1)
+					lastFrameTime = now
+					local timeScale = if hasPendingClash and alpha > 0.85
+						then GuardianFightMath.TimeScale("Approach", (alpha - 0.85) / 0.15)
+						else 1.0
+					simElapsed += dtF * timeScale
+					local elapsed = now - segStart
+					-- Keep character mounted on the egg for the entire surf (do not call ensureCharRestored mid-surf)
+
+					alpha = math.clamp(simElapsed / segDuration, 0, 1)
+					local exactIdx = startAlphaIdx + alpha * (#segTraj - startAlphaIdx)
+					local i0 = math.floor(exactIdx)
+					local i1 = math.min(#segTraj, i0 + 1)
+					local frac = exactIdx - i0
+					local p0 = segTraj[i0]
+					local p1 = segTraj[i1]
+					local lanePos = p0.pos:Lerp(p1.pos, frac)
+					local hookX = RollFXMath.HookOffset(alpha, hookAmp, hookSign)
+					local pos = lanePos + Vector3.new(hookX, 0, 0)
+					if startAlphaIdx == 1 and elapsed < 0.1 then
+						pos = releaseHandPos:Lerp(pos, math.clamp(elapsed / 0.1, 0, 1))
+					end
+					local rot = p0.rotX + (p1.rotX - p0.rotX) * frac
+					local dist = if p0.dist and p1.dist then (p0.dist + (p1.dist - p0.dist) * frac) else (res.targetDistance * alpha)
+					if luckMeter then
+						luckMeter:SetDistance(dist)
+					end
+
+					local speed = if prevRollPos then ((pos - prevRollPos).Magnitude / dtF) else ((p1.pos - p0.pos).Magnitude / math.max(0.01, segStepDt))
+					prevRollPos = pos
+					smoothedSpeed += (speed - smoothedSpeed) * RollFXMath.SmoothAlpha(dtF, 8)
+					local sf = RollFXMath.SpeedFactor(smoothedSpeed)
+					sfSmooth += (sf - sfSmooth) * RollFXMath.SmoothAlpha(dtF, 6)
+					if windLoop then
+						windLoop:SetVolume(math.clamp(smoothedSpeed / 90, 0.1, 0.7))
+						windLoop:SetPitch(math.clamp(smoothedSpeed / 120, 0, 0.5) + 0.85)
+					end
+
+					local groundWorld, slopePitch = SlopeMath.LogicalToWorld(dist, 0)
+					local groundY = groundWorld.Y
+					local air = pos.Y - (groundY + 2.2)
+					local impact = RollFXMath.StepContact(contactState, air)
+					if impact and alpha < 0.96 then
+						lastImpact = impact
+						lastImpactTime = now
+						spawnLandingFX(Vector3.new(pos.X, groundY, pos.Z), 5, zoneColor, impact, slopePitch)
+						playRollSound("EggWobble", 0.2 + 0.35 * impact, 0.65 + 0.35 * (1 - impact))
+						shakeMag = math.max(shakeMag, impact * 0.55)
+					end
+					if rollDust then
+						rollDust:Update(Vector3.new(pos.X, groundY, pos.Z), if air < 0.8 then (16 + 80 * sfSmooth) else 0)
+					end
+					if speedLines then
+						speedLines:Update(sfSmooth, dtF)
+					end
+
+					local curZone = SlopeMath.GetZoneAtDistance(dist)
+					if curZone.Key ~= activeZone.Key then
+						activeZone = curZone
+						zoneColor = activeZone.Color or Color3.new(1, 1, 1)
+						if areaBanner then
+							areaBanner:SetArea(activeZone)
+						end
+						if surfMount then
+							surfMount:SetZoneColor(zoneColor)
+						end
+						if eggVisual then
+							eggVisual:Destroy()
+						end
+						eggVisual = spawnZoneEggVisual(activeZone, trailCfg)
+						appliedScale = SurfMath.EGG_SURF_SCALE
+						setVisualScale(eggVisual, appliedScale)
+						emitBurst(pos, {
+							Count = 24,
+							Color = activeZone.Color,
+							Speed = NumberRange.new(8, 18),
+							Lifetime = NumberRange.new(0.35, 0.7),
+						})
+						RollVFX.SpawnShockwave(pos, zoneColor, 24, 0.55)
+						if surfBuddies then
+							surfBuddies:RoarAll()
+						end
+						playRollSound("CameraWhoosh", 0.5, 1.1)
+						shakeMag = math.max(shakeMag, 0.35)
+					end
+
+					local hookSlope = RollFXMath.HookSlope(alpha, hookAmp, hookSign)
+					local bank = math.clamp(hookSlope * 0.02, -0.3, 0.3)
+					local mountElapsed = now - totalSurfStart
+					local mountScaleEase = math.clamp(mountElapsed / 0.22, 0, 1)
+					local baseSurfScale = 0.22 + (SurfMath.EGG_SURF_SCALE - 0.22) * mountScaleEase
+					local sc = baseSurfScale * RollFXMath.SquashScale(now - lastImpactTime, lastImpact)
+					if eggVisual then
+						local wob = RollFXMath.Wobble(elapsed, sfSmooth)
+						local noseCF = CFrame.new(pos + Vector3.new(0, -1.55, 0))
+							* CFrame.Angles(slopePitch * 0.85, -bank * 0.5, -bank * 0.9 + wob * 0.5)
+							* CFrame.new(0, 0.65, -1.65)
+						setVisualCFrame(eggVisual, noseCF)
+						if math.abs(sc - appliedScale) > 0.003 then
+							appliedScale = sc
+							setVisualScale(eggVisual, sc)
+						end
+					end
+					if surfMount then
+						local justLanded = surfMount:Update(pos, bank, mountElapsed, groundY, slopePitch, sc)
+						if justLanded then
+							lastImpact = 0.55
+							lastImpactTime = now
+							spawnLandingFX(Vector3.new(pos.X, groundY, pos.Z), 5, zoneColor, 0.55, slopePitch)
+							RollVFX.SpawnGroundRing(Vector3.new(pos.X, groundY, pos.Z), slopePitch, zoneColor, 6.5, 0.4, 0.25)
+							playRollSound("EggWobble", 0.35, 0.9)
+							playRollSound("BassHit", 0.25, 1.1)
+							shakeMag = math.max(shakeMag, 0.25)
+						end
+					end
+					if surfBuddies then
+						surfBuddies:Update(pos, now - totalSurfStart, dtF, dist, bank, if cam then cam.CFrame.Position else nil)
+					end
+
+					if cam then
+						local bankCam = RollFXMath.HookSlope(alpha, hookAmp, hookSign)
+						local camLane = pos - Vector3.new(hookX * 0.6, 0, 0)
+						local introAlpha = math.clamp((now - totalSurfStart) / SurfMath.CAMERA_INTRO_DURATION, 0, 1)
+						local targetCamPos, targetLook, targetFov = SurfMath.SurfCamera(camLane, bankCam, sfSmooth, introAlpha)
+						if not camPosSmooth or not camLookSmooth then
+							camPosSmooth = cam.CFrame.Position
+							camLookSmooth = aimLookAt
+						end
+						local settle = RollFXMath.Smoothstep((alpha - 0.85) / 0.15)
+						local camRate = 7 + 9 * settle
+						local posAlpha = RollFXMath.SmoothAlpha(dtF, camRate)
+						local lookAlpha = RollFXMath.SmoothAlpha(dtF, camRate + 4)
+						local cp = (camPosSmooth :: Vector3):Lerp(targetCamPos, posAlpha)
+						local gap = targetCamPos - cp
+						if gap.Magnitude > 20 then
+							cp = targetCamPos - gap.Unit * 20
+						end
+						camPosSmooth = cp
+						camLookSmooth = (camLookSmooth :: Vector3):Lerp(targetLook, lookAlpha)
+
+						shakeMag *= math.exp(-dtF * 9)
+						local sx = math.noise(now * 38, 1.3) * shakeMag * 0.6
+						local sy = math.noise(now * 38, 7.1) * shakeMag * 0.6
+						local tilt = math.clamp(-bankCam * 0.0035, -0.08, 0.08)
+						cam.CFrame = CFrame.lookAt(cp, camLookSmooth :: Vector3) * CFrame.Angles(0, 0, tilt) * CFrame.new(sx, sy, 0)
+						cam.FieldOfView = targetFov + EggHatchMath.ComputePunchFOV(now - releasePunchStart, RollFXMath.RELEASE_FOV_PUNCH * 0.6, 0.05, 0.45)
+					end
+					if alpha >= 1 then
+						break
+					end
+					RunService.RenderStepped:Wait()
+				end
+			end
+
+			-- Disconnect throw-pose loop so MountCharacterOnEgg controls the character for the entire surf
+			if animSteppedConn then
+				animSteppedConn:Disconnect()
+				animSteppedConn = nil
+			end
+			runTrajectorySegment(traj, duration, 1, activeClash ~= nil)
+			while activeClash ~= nil and not skipRequested do
+				skipBtn.Visible = false
+				if luckMeter and luckMeter.Holder then
+					luckMeter.Holder.Visible = false
+				end
+				if areaBanner and areaBanner.Band then
+					areaBanner.Band.Visible = false
+				end
+				local gatePos = if #traj > 0 then traj[#traj].pos else Vector3.new(0, 1450, -65)
+				local resolveRes = GuardianFightDirector.Run(
+					res.rollId,
+					activeClash,
+					gatePos,
+					eggVisual,
+					surfMount,
+					surfBuddies,
+					cam,
+					zoneColor,
+					isLowGraphics
+				)
+				if resolveRes and resolveRes.won and typeof(resolveRes.trajectory) == "table" then
+					if luckMeter and luckMeter.Holder then
+						luckMeter.Holder.Visible = true
+					end
+					if areaBanner and areaBanner.Band then
+						areaBanner.Band.Visible = true
+					end
+					RollVFX.SpawnShockwave(gatePos, Color3.fromRGB(120, 255, 130), 30, 0.5)
+					playRollSound("BassHit", 0.65, 1.0)
+					traj = resolveRes.trajectory
+					res.targetDistance = resolveRes.finalDistance or res.targetDistance
+					if resolveRes.zoneKey then
+						res.zoneKey = resolveRes.zoneKey
+						res.zoneName = resolveRes.zoneName
+					end
+					if resolveRes.pet then
+						res.pet = resolveRes.pet
+					end
+					activeClash = resolveRes.nextClash
+					skipBtn.Visible = true
+					lastFrameTime = os.clock()
+					local nextStart = math.max(1, math.floor(#traj * 0.45))
+					runTrajectorySegment(traj, math.max(0.8, (resolveRes.duration or 2) * 0.55), nextStart, activeClash ~= nil)
+				else
+					activeClash = nil
+					alreadyFinalized = true
+					if resolveRes and resolveRes.pet then
+						res.pet = resolveRes.pet
+					end
+				end
+			end
+			if surfMount and not skipRequested and #traj > 0 then
+				local finalPt = traj[#traj]
+				local finalGround, finalPitch = SlopeMath.LogicalToWorld(res.targetDistance or 0, 0)
+				local disStart = os.clock()
+				while not skipRequested and (os.clock() - disStart) < SurfMath.DISMOUNT_DURATION do
+					local disElapsed = os.clock() - disStart
+					surfMount:Update(finalPt.pos, 0, SurfMath.MOUNT_DURATION + 1, finalGround.Y, finalPitch, SurfMath.EGG_SURF_SCALE, disElapsed)
+					RunService.RenderStepped:Wait()
+				end
+			end
+			if surfBuddies then
+				if skipRequested then
+					surfBuddies:Destroy()
+				else
+					surfBuddies:PoofOut()
+				end
+				surfBuddies = nil
+			end
+			if surfMount then
+				surfMount:Destroy()
+				surfMount = nil
+			else
+				RollVFX.RestoreCharacterFromEgg(char)
+			end
+
+			if rollDust then
+				rollDust:Destroy()
+				rollDust = nil
+			end
+			if speedLines then
+				speedLines:Destroy()
+				speedLines = nil
+			end
+			if eggVisual then
+				setVisualScale(eggVisual, 1)
+			end
+
+			if windLoop then
+				windLoop:Stop(0.3)
+				windLoop = nil
+			end
+			ClientAudio.StopMusic()
 
 			if cam then
 				cam.FieldOfView = prevFov
@@ -1071,11 +1256,14 @@ function RollController.Init(rootGui: ScreenGui)
 
 			ensureCharRestored()
 
-			if zoneBanner.Parent then
-				zoneBanner:Destroy()
-			end
-
 			local finalZone = AreasConfig.ByKey[res.zoneKey] or SlopeMath.GetZoneAtDistance(res.targetDistance or 0)
+			if luckMeter then
+				luckMeter:SetDistance(res.targetDistance or 0)
+				luckMeter:Lock()
+			end
+			if areaBanner and finalZone then
+				areaBanner:SetArea(finalZone)
+			end
 			if finalZone and finalZone.Key ~= activeZone.Key then
 				activeZone = finalZone
 				if eggVisual then
@@ -1091,23 +1279,29 @@ function RollController.Init(rootGui: ScreenGui)
 				if eggVisual then
 					setVisualCFrame(eggVisual, CFrame.new(finalPt.pos) * CFrame.Angles(-finalPt.rotX, 0, 0))
 				end
-				if cam then
-					local camPos = finalPt.pos + Vector3.new(14, 10, 20)
-					cam.CFrame = CFrame.lookAt(camPos, finalPt.pos + Vector3.new(0, 0, -12))
+			end
+
+			if not alreadyFinalized then
+				local finishRes = RollFinish:InvokeServer(res.rollId)
+				if not finishRes or not finishRes.ok then
+					ClientState.Notify((finishRes and finishRes.error) or "Could not finish roll", Color3.fromRGB(255, 95, 95))
+					return
+				end
+				if finishRes.pet and typeof(finishRes.pet) == "table" then
+					res.pet.autoSold = finishRes.pet.autoSold
+					res.pet.autoSellValue = finishRes.pet.autoSellValue
 				end
 			end
 
-			local finishRes = RollFinish:InvokeServer(res.rollId)
-			if not finishRes or not finishRes.ok then
-				ClientState.Notify((finishRes and finishRes.error) or "Could not finish roll", Color3.fromRGB(255, 95, 95))
-				return
-			end
-			if finishRes.pet and typeof(finishRes.pet) == "table" then
-				res.pet.autoSold = finishRes.pet.autoSold
-				res.pet.autoSellValue = finishRes.pet.autoSellValue
-			end
-
 			-- Setup ScreenFX overlay for hatch & reveal
+			if luckMeter then
+				luckMeter:FadeOut(0.25)
+				luckMeter = nil
+			end
+			if areaBanner then
+				areaBanner:FadeOut(0.25)
+				areaBanner = nil
+			end
 			local localPlayer = Players.LocalPlayer
 			local playerGui = if localPlayer then localPlayer:FindFirstChildOfClass("PlayerGui") else nil
 			local screenFxGui = Instance.new("ScreenGui")
@@ -1117,6 +1311,16 @@ function RollController.Init(rootGui: ScreenGui)
 			screenFxGui.DisplayOrder = 180
 			screenFxGui.Parent = playerGui or rootGui.Parent
 			fxGui = screenFxGui
+			if cineGui then
+				-- keep the cutscene letterbox bars up until the hatch bars have slid in, then drop them
+				local handoffGui = cineGui
+				cineGui = nil
+				task.delay(if isShortCutscene then 0 else 0.6, function()
+					if handoffGui.Parent then
+						handoffGui:Destroy()
+					end
+				end)
+			end
 
 			local topBar = Instance.new("Frame")
 			topBar.Size = UDim2.new(1.2, 0, 0.11, 0)
@@ -1286,33 +1490,35 @@ function RollController.Init(rootGui: ScreenGui)
 				cam.FieldOfView = baseFov + fovOff
 			end
 
-			local isShortCutscene = typeof(ClientState.Data.Settings) == "table" and ClientState.Data.Settings.Cutscenes == "Short"
 			if isShortCutscene then
 				eggBanner.Visible = false
 				hatchingLbl.Visible = false
 			else
-				-- Show letterbox bars
+				-- Show letterbox bars; keep top banner hidden so [1 in X] sits cleanly above the egg
 				TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 					Position = UDim2.new(-0.1, 0, 0, 0),
 				}):Play()
 				TweenService:Create(bottomBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 					Position = UDim2.new(-0.1, 0, 1, 0),
 				}):Play()
-				punchGui(eggBanner, 0.4, 0.4)
+				eggBanner.Visible = false
+				hatchingLbl.Visible = false
 			end
 
-			-- Phase 2: Egg Hatching Wobble & Crack Sequence (copied from EggController)
+			-- Phase 2: Step-by-step Size & Odds Escalation ("shake -> [1 in X] -> shake -> BIG -> LARGE...")
 			local spot = Vector3.new(finalPos.X, finalPos.Y - 2.2, finalPos.Z)
-			local eggHeight = 5.0
+			local baseEggHeight = 5.0
 			if eggVisual then
 				clearTrails(eggVisual)
 				local _, boxSize = getVisualBounds(eggVisual)
-				eggHeight = math.max(2.5, boxSize.Y)
+				baseEggHeight = math.max(2.5, boxSize.Y)
 			end
-			local basePivot = CFrame.new(spot + Vector3.new(0, eggHeight * 0.5, 0))
-			local eggCenter = spot + Vector3.new(0, eggHeight * 0.5, 0)
+			local curEggScale = 1
+			local curEggHeight = baseEggHeight
+			local eggCenter = spot + Vector3.new(0, curEggHeight * 0.5, 0)
 			if eggVisual then
-				setVisualCFrame(eggVisual, basePivot)
+				setVisualScale(eggVisual, 1)
+				setVisualCFrame(eggVisual, CFrame.new(eggCenter))
 			end
 
 			local eggAnchor = if eggVisual then getAnchorPart(eggVisual) else nil
@@ -1322,7 +1528,7 @@ function RollController.Init(rootGui: ScreenGui)
 			if not isShortCutscene and eggVisual and eggAnchor then
 				local pl = Instance.new("PointLight")
 				pl.Brightness = 0
-				pl.Range = eggHeight * 2
+				pl.Range = baseEggHeight * 2.5
 				pl.Shadows = false
 				pl.Color = accentColor
 				pl.Parent = eggAnchor
@@ -1332,7 +1538,7 @@ function RollController.Init(rootGui: ScreenGui)
 				sp.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 				sp.Size = NumberSequence.new({
 					NumberSequenceKeypoint.new(0, 0),
-					NumberSequenceKeypoint.new(0.3, eggHeight * 0.09),
+					NumberSequenceKeypoint.new(0.3, baseEggHeight * 0.09),
 					NumberSequenceKeypoint.new(1, 0),
 				})
 				sp.Lifetime = NumberRange.new(0.6, 1.1)
@@ -1355,85 +1561,349 @@ function RollController.Init(rootGui: ScreenGui)
 				hatchHighlight = hl
 			end
 
-			spawnLandingFX(spot, eggHeight, accentColor)
+			spawnLandingFX(spot, baseEggHeight, accentColor)
+
+			-- Floating [1 in X] label above the egg and persistent Size label below the egg
+			local oddsLabel = Instance.new("TextLabel")
+			oddsLabel.Name = "EggOddsLabel"
+			oddsLabel.AnchorPoint = Vector2.new(0.5, 1)
+			oddsLabel.Size = UDim2.fromScale(0.46, 0.085)
+			oddsLabel.Position = UDim2.fromScale(0.5, 0.27)
+			oddsLabel.BackgroundTransparency = 1
+			oddsLabel.FontFace = UIStyle.Font
+			oddsLabel.TextScaled = true
+			oddsLabel.TextColor3 = Color3.new(1, 1, 1)
+			oddsLabel.Text = ""
+			oddsLabel.Visible = false
+			oddsLabel.ZIndex = 11
+			oddsLabel.Parent = screenFxGui
+			local oddsStroke = Instance.new("UIStroke")
+			oddsStroke.Thickness = 5
+			oddsStroke.Color = UIStyle.Colors.StrokeDark
+			oddsStroke.Parent = oddsLabel
+
+			local sizeLabel = Instance.new("TextLabel")
+			sizeLabel.Name = "EggSizeLabel"
+			sizeLabel.AnchorPoint = Vector2.new(0.5, 0)
+			sizeLabel.Size = UDim2.fromScale(0.42, 0.078)
+			sizeLabel.Position = UDim2.fromScale(0.5, 0.72)
+			sizeLabel.BackgroundTransparency = 1
+			sizeLabel.FontFace = UIStyle.Font
+			sizeLabel.TextScaled = true
+			sizeLabel.TextColor3 = Color3.new(1, 1, 1)
+			sizeLabel.Text = ""
+			sizeLabel.Visible = false
+			sizeLabel.ZIndex = 11
+			sizeLabel.Parent = screenFxGui
+			local sizeLabelStroke = Instance.new("UIStroke")
+			sizeLabelStroke.Thickness = 5
+			sizeLabelStroke.Color = UIStyle.Colors.StrokeDark
+			sizeLabelStroke.Parent = sizeLabel
 
 			local startCamCf = if cam then cam.CFrame else CFrame.lookAt(eggCenter + Vector3.new(10, 6, 14), eggCenter)
 			local camDiff = startCamCf.Position - eggCenter
 			local baseCamAngle = math.atan2(camDiff.X, camDiff.Z)
 
+			sunbeams = RollVFX.CreateSunbeams(accentColor)
+			if isShortCutscene and sunbeams then
+				sunbeams:SetEnabled(false)
+			end
+
+			local targetSizeSteps = math.max(0, tonumber(res.pet.sizeSteps) or 0)
+			local sizeSchedule = RollFXMath.BuildSizeSchedule(targetSizeSteps)
+			local lastBeamTime = os.clock()
+			local curBeamColor = accentColor
+			local lastEggScreenCenter = Vector2.new(640, 360)
+			local lastViewportSize = Vector2.new(1280, 720)
+
+			local function renderEggFrame(progressAlpha: number, wobbleAxis: Vector3, wobbleAngle: number, liftY: number, scaleVal: number, handheld: number)
+				local now = os.clock()
+				local dt = math.clamp(now - lastBeamTime, 1 / 240, 0.1)
+				lastBeamTime = now
+
+				curEggScale = scaleVal
+				curEggHeight = baseEggHeight * scaleVal
+				eggCenter = spot + Vector3.new(0, curEggHeight * 0.5 + liftY, 0)
+
+				if eggVisual then
+					setVisualScale(eggVisual, scaleVal)
+					local rotCf = CFrame.fromAxisAngle(wobbleAxis, wobbleAngle)
+					setVisualCFrame(eggVisual, CFrame.new(spot + Vector3.new(0, liftY, 0)) * rotCf * CFrame.new(0, curEggHeight * 0.5, 0))
+				end
+
+				local camParams = EggHatchMath.ComputeHatchCameraParams(eggCenter, curEggHeight, baseCamAngle, progressAlpha)
+				local targetCamCf = CFrame.lookAt(camParams.camPos, camParams.focusPos)
+				local blendAlpha = TweenService:GetValue(math.clamp(progressAlpha * 2.4, 0, 1), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+				local blendedCf = startCamCf:Lerp(targetCamCf, blendAlpha)
+				local blendedFov = prevFov + (camParams.fov - prevFov) * blendAlpha
+				applyCameraEffects(blendedCf, blendedFov, handheld)
+
+				if cam then
+					local vp = cam.ViewportSize
+					lastViewportSize = vp
+					if sunbeams then
+						sunbeams:Update(eggCenter, cam.CFrame.Position, curEggHeight * 3.8, curBeamColor, dt)
+					end
+					local topPt = cam:WorldToViewportPoint(eggCenter + Vector3.new(0, curEggHeight * 0.62, 0))
+					local midPt = cam:WorldToViewportPoint(eggCenter)
+					local botPt = cam:WorldToViewportPoint(spot + Vector3.new(0, -0.35, 0))
+					lastEggScreenCenter = Vector2.new(midPt.X, midPt.Y)
+					if topPt.Z > 0 then
+						oddsLabel.Position = UDim2.fromOffset(midPt.X, math.clamp(topPt.Y - 6, 86, vp.Y * 0.58))
+					end
+					if botPt.Z > 0 then
+						sizeLabel.Position = UDim2.fromOffset(midPt.X, math.clamp(botPt.Y + 6, vp.Y * 0.44, vp.Y - 115))
+					end
+				end
+			end
+
 			skipRequested = false
-			local hatchDuration = EggHatchMath.DEFAULT_DURATION
-			local hatchStart = os.clock()
-			local lastBurst = 0
-			local wobbleAxis = Vector3.new(1, 0, 0)
+			local hatchExploded = false
+			local totalBeats = #sizeSchedule
+			local prevScale = 1
 
 			if not isShortCutscene and not skipRequested then
-				while not skipRequested do
-					local elapsed = os.clock() - hatchStart
-					local step = EggHatchMath.StepHatch(elapsed, hatchDuration, eggHeight, lastBurst, false)
-					lastBurst = step.burstIndex
+				skipBtn.Visible = true
+				for beatIdx, beat in ipairs(sizeSchedule) do
+					if skipRequested then
+						break
+					end
+					local beatProgressBase = (beatIdx - 1) / math.max(1, totalBeats)
+					local beatProgressSpan = 1 / math.max(1, totalBeats)
 
-					if step.isNewBurst then
-						wobbleAxis = CFrame.Angles(0, math.random() * math.pi * 2, 0):VectorToWorldSpace(Vector3.new(1, 0, 0))
-						addShake(0.25 + step.alpha * 0.9, 0.3, 22)
-						punchGui(eggBanner, 0.08 + step.alpha * 0.12, 0.3)
-						if step.isCrack then
-							spawnCrackFX(eggCenter, eggHeight, mainColor, accentColor)
+					-- 1) Shake before revealing the current/next odds
+					local wobbleAxis = CFrame.Angles(0, math.random() * math.pi * 2, 0):VectorToWorldSpace(Vector3.new(1, 0, 0))
+					local shakeStart = os.clock()
+					local playedMidWobble = false
+					playRollSound("EggWobble", 0.7, 0.9 + beat.step * 0.06)
+					addShake(0.24 + beat.step * 0.14, math.min(0.45, beat.shakeDur), 20 + beat.step * 2)
+					if beat.step >= 2 then
+						playRollSound("EggCrack", 0.75, 0.95 + beat.step * 0.04)
+						spawnCrackFX(eggCenter, curEggHeight, mainColor, accentColor)
+						if eggVisual then
+							RollVFX.AddCrackLine(eggVisual, eggCenter, curEggHeight, baseCamAngle, Color3.new(1, 1, 1):Lerp(accentColor, 0.25))
 						end
 					end
 
-					if eggVisual then
-						local axis = if step.isFinalShake then Vector3.new(step.shakeAxisX, 0, step.shakeAxisZ) else wobbleAxis
-						local rotCf = CFrame.fromAxisAngle(axis, step.wobbleAngle)
-						setVisualCFrame(eggVisual, CFrame.new(spot + Vector3.new(0, step.liftY, 0)) * rotCf * CFrame.new(-spot) * basePivot)
+					while not skipRequested do
+						local e = os.clock() - shakeStart
+						local u = math.clamp(e / beat.shakeDur, 0, 1)
+						if not playedMidWobble and u >= 0.52 then
+							playedMidWobble = true
+							wobbleAxis = CFrame.Angles(0, math.random() * math.pi * 2, 0):VectorToWorldSpace(Vector3.new(1, 0, 0))
+							playRollSound("EggWobble", 0.65, 0.95 + beat.step * 0.06)
+						end
+						local maxAng = math.rad(10 + beat.step * 4.5)
+						local wobbleAngle = math.sin(u * math.pi * 4) * maxAng * (1 - 0.35 * u)
+						local liftY = math.abs(math.sin(u * math.pi * 2)) * curEggHeight * 0.05
+						local prog = beatProgressBase + beatProgressSpan * (u * 0.5)
+						if hatchLight then
+							hatchLight.Brightness = 0.8 + prog * 4.5
+							hatchLight.Range = curEggHeight * (2.2 + prog * 1.8)
+						end
+						if hatchSparkles then
+							hatchSparkles.Rate = 6 + prog * 36
+						end
+						if hatchHighlight then
+							hatchHighlight.OutlineTransparency = math.clamp(1 - prog * 0.9, 0.1, 1)
+							hatchHighlight.FillTransparency = math.clamp(1 - prog * 0.4, 0.45, 1)
+						end
+						renderEggFrame(prog, wobbleAxis, wobbleAngle, liftY, prevScale, 0.4 + prog * 0.4)
+						if u >= 1 then
+							break
+						end
+						RunService.RenderStepped:Wait()
 					end
 
-					if hatchLight then
-						hatchLight.Brightness = step.lightBrightness
-						hatchLight.Range = step.lightRange
-					end
-					if hatchSparkles then
-						hatchSparkles.Rate = step.sparkleRate
-					end
-					if hatchHighlight then
-						hatchHighlight.FillTransparency = step.fillTransparency
-						hatchHighlight.OutlineTransparency = step.outlineTransparency
-					end
-
-					hatchingLbl.Text = "HATCHING" .. string.rep(".", math.floor(os.clock() * 3) % 4)
-
-					local camParams = EggHatchMath.ComputeHatchCameraParams(eggCenter, eggHeight, baseCamAngle, step.alpha)
-					local targetCamCf = CFrame.lookAt(camParams.camPos, camParams.focusPos)
-					local blendAlpha = TweenService:GetValue(math.clamp(elapsed / 0.9, 0, 1), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-					local blendedCf = startCamCf:Lerp(targetCamCf, blendAlpha)
-					local blendedFov = prevFov + (camParams.fov - prevFov) * blendAlpha
-					local handheld = if step.alpha > 0.9 then (step.alpha - 0.9) * 14 + 0.5 else 0.5
-					applyCameraEffects(blendedCf, blendedFov, handheld)
-
-					if step.shouldExplode then
+					if skipRequested then
 						break
 					end
+
+					-- 2) Pop: reveal [1 in X] + size up egg + show persistent size + disappearing callout(s)
+					local stepOneIn = if beat.step == targetSizeSteps and res.pet.oneIn
+						then res.pet.oneIn
+						else PetRoll.ComputeOneIn(res.pet.mutation, beat.step)
+					local oddsColor = RollFXMath.OddsColor(stepOneIn)
+					oddsLabel.Text = RollFXMath.OddsText(stepOneIn)
+					oddsLabel.TextColor3 = oddsColor
+					oddsLabel.Visible = true
+					punchGui(oddsLabel, 0.34, 0.36)
+
+					local nextScale = RollFXMath.EggScaleForStep(beat.step)
+					if beat.step == 0 then
+						playRollSound("LetterTick", 0.45, 1.05)
+					else
+						local sizeTitle = PetRoll.SizeTitleForSteps(beat.step) or "BIG"
+						local titles = MutationsConfig.Size.Titles
+						local cfgEntry = titles[math.min(beat.step, #titles)]
+						local sizeColor = RollFXMath.SizeTitleColor(beat.step, if cfgEntry then cfgEntry.Color else nil)
+						curBeamColor = sizeColor
+
+						sizeLabel.Text = sizeTitle
+						sizeLabel.TextColor3 = Color3.new(1, 1, 1)
+						local oldSizeGrad = sizeLabel:FindFirstChildOfClass("UIGradient")
+						if oldSizeGrad then
+							oldSizeGrad:Destroy()
+						end
+						local sGrad = Instance.new("UIGradient")
+						sGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), sizeColor)
+						sGrad.Rotation = 90
+						sGrad.Parent = sizeLabel
+						sizeLabel.Visible = true
+						punchGui(sizeLabel, 0.42, 0.4)
+
+						RollVFX.SpawnSizeBurst(eggCenter, spot, baseEggHeight * nextScale, sizeColor, beat.step)
+						addShake(0.32 + beat.step * 0.14, 0.32, 20)
+						punchFOV(4 + math.min(beat.step, 5) * 1.6, 0.05, 0.35)
+						playRollSound("LevelUp", 0.65, 0.92 + math.min(beat.step, 8) * 0.08)
+						if beat.step >= 2 then
+							playRollSound("CoinBurst", 0.45, 1.0 + math.min(beat.step, 5) * 0.05)
+						end
+
+						for callIdx = 1, beat.calloutCount do
+							task.delay((callIdx - 1) * 0.07, function()
+								if screenFxGui.Parent and not hatchExploded and not skipRequested then
+									RollVFX.SpawnFloatingCallout(screenFxGui, lastEggScreenCenter, lastViewportSize, sizeTitle .. "!", sizeColor, callIdx)
+								end
+							end)
+						end
+					end
+
+					local holdStart = os.clock()
+					while not skipRequested do
+						local e = os.clock() - holdStart
+						local u = math.clamp(e / beat.holdDur, 0, 1)
+						local growT = math.clamp(e / 0.28, 0, 1)
+						local stepScale = prevScale + (nextScale - prevScale) * EggHatchMath.BackOut(growT)
+						local hopY = if beat.step >= 1 and growT < 1 then math.sin(growT * math.pi) * baseEggHeight * 0.1 else 0
+						local prog = beatProgressBase + beatProgressSpan * (0.5 + 0.5 * u)
+						renderEggFrame(prog, Vector3.new(0, 0, 1), 0, hopY, stepScale, 0.35)
+						if u >= 1 then
+							break
+						end
+						RunService.RenderStepped:Wait()
+					end
+					prevScale = nextScale
+				end
+
+				-- 3) Final tense tremor right before the egg hatches
+				if not skipRequested then
+					playRollSound("EggRiser", 0.7, 1.05, 1.1)
+					if eggVisual then
+						RollVFX.AddCrackLine(eggVisual, eggCenter, curEggHeight, baseCamAngle, Color3.new(1, 1, 1))
+					end
+					local finalStart = os.clock()
+					local finalDur = 0.65
+					while not skipRequested do
+						local e = os.clock() - finalStart
+						local u = math.clamp(e / finalDur, 0, 1)
+						local sx = math.sin(e * 7)
+						local sz = math.cos(e * 7)
+						local mag = math.max(1e-4, math.sqrt(sx * sx + sz * sz))
+						local axis = Vector3.new(sx / mag, 0, sz / mag)
+						local wobbleAngle = math.sin(e * 55) * math.rad(4 + u * 11)
+						local liftY = u * curEggHeight * 0.08
+						if hatchLight then
+							hatchLight.Brightness = 5 + u * 5
+						end
+						if hatchSparkles then
+							hatchSparkles.Rate = 45 + u * 45
+						end
+						if hatchHighlight then
+							hatchHighlight.FillTransparency = 0.6 - u * 0.45
+							hatchHighlight.OutlineTransparency = 0.1
+						end
+						renderEggFrame(0.95 + 0.05 * u, axis, wobbleAngle, liftY, prevScale, 0.6 + u * 1.1)
+						if u >= 1 then
+							break
+						end
+						RunService.RenderStepped:Wait()
+					end
+				end
+			end
+
+			oddsLabel.Visible = false
+			sizeLabel.Visible = false
+			local eggHeight = curEggHeight
+			skipBtn.Visible = false
+
+			-- Phase 3: Egg Explosion & Pet Spawning from Egg
+			local rar = RarityConfig.Get(res.pet.rarity)
+			local popTier = RollFXMath.PopTier(RarityConfig.IndexOf(res.pet.rarity), res.pet.isLuckyCatch == true)
+			local popCamPos = if cam then cam.CFrame.Position else (spot + Vector3.new(0, 5, 16))
+
+			-- one beat of hit-stop right before the shell goes, so the pop lands harder
+			if not isShortCutscene and not skipRequested then
+				local holdStart = os.clock()
+				while os.clock() - holdStart < RollFXMath.HITSTOP_DURATION do
 					RunService.RenderStepped:Wait()
 				end
 			end
 
-			skipBtn.Visible = false
-
-			-- Phase 3: Egg Explosion & Pet Spawning from Egg
 			if eggVisual then
 				eggVisual:Destroy()
 				eggVisual = nil
 			end
 
-			spawnExplodeFX(eggCenter, spot, eggHeight, mainColor, accentColor)
-			playRollSound("TapBonusClaim", 0.65, 1.05)
+			hatchExploded = true
+			spawnExplodeFX(eggCenter, spot, eggHeight, mainColor, accentColor, popTier, rar.Color, popCamPos, nil)
+			playRollSound("EggBurst")
+			do
+				local cutAssets = ReplicatedStorage:FindFirstChild("CutsceneAssets")
+				if cutAssets then
+					local halfA = cutAssets:FindFirstChild("HalfA")
+					local halfB = cutAssets:FindFirstChild("HalfB")
+					if halfA and halfA:IsA("BasePart") and halfB and halfB:IsA("BasePart") then
+						for idx, srcHalf in ipairs({ halfA, halfB }) do
+							local dir = if idx == 1 then -1 else 1
+							local clone = srcHalf:Clone()
+							clone.Anchored = true
+							clone.CanCollide = false
+							clone.CanQuery = false
+							clone.CanTouch = false
+							clone.Color = mainColor
+							clone.CFrame = CFrame.new(eggCenter)
+							clone.Parent = Workspace
+							local goalCF = CFrame.new(eggCenter + Vector3.new(dir * eggHeight * 1.35, eggHeight * 0.45, 0))
+								* CFrame.Angles(0, 0, dir * math.rad(55))
+							TweenService:Create(clone, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+								CFrame = goalCF,
+								Transparency = 1,
+							}):Play()
+							task.delay(0.6, function()
+								if clone.Parent then
+									clone:Destroy()
+								end
+							end)
+						end
+					end
+					if popTier >= 2 then
+						local boom = cutAssets:FindFirstChild("BoomSound")
+						if boom and boom:IsA("Sound") then
+							local s = boom:Clone()
+							s.Volume = 0.65
+							s.Parent = SoundService
+							s:Play()
+							task.delay(3, function()
+								if s.Parent then
+									s:Destroy()
+								end
+							end)
+						end
+					end
+				end
+			end
 			fxFlash(Color3.new(1, 1, 1), 0.92, 0.8)
 			fxRing(accentColor, 0.8, 60)
 			task.delay(0.12, function()
-				fxRing(Color3.new(1, 1, 1), 0.9, 40)
+				fxRing(if popTier >= 2 then rar.Color else Color3.new(1, 1, 1), 0.9, 40)
 			end)
-			addShake(1.4, 0.7, 16)
-			punchFOV(14, 0.05, 0.6)
+			addShake(1.0 + 0.25 * popTier, 0.7, 16)
+			punchFOV(10 + 2 * popTier, 0.05, 0.6)
+			if popTier >= 4 and not isShortCutscene then
+				-- top tier only: dim the world so the reveal owns the screen
+				popDim = RollVFX.CreateWorldDim(1)
+			end
 
 			if not isShortCutscene then
 				TweenService:Create(topBar, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
@@ -1446,8 +1916,7 @@ function RollController.Init(rootGui: ScreenGui)
 			eggBanner.Visible = false
 			hatchingLbl.Visible = false
 
-			local rar = RarityConfig.Get(res.pet.rarity)
-			local camWorldPos = if cam then cam.CFrame.Position else (spot + Vector3.new(0, 5, 16))
+			local camWorldPos = popCamPos
 			local petVisual, petTargetScale, petBottomOffset, petBoxSize = spawnHatchAnimal(res.pet, spot, camWorldPos, rar.Color)
 			hatchPetVisual = petVisual
 
@@ -1456,8 +1925,11 @@ function RollController.Init(rootGui: ScreenGui)
 			local petBoxCenter = spot + Vector3.new(0, petBoxSize.Y * 0.5, 0)
 			local explodeCamCf = if cam then cam.CFrame else CFrame.lookAt(camWorldPos, eggCenter)
 			local explodeFov = if cam then cam.FieldOfView else 55
+			if sunbeams then
+				sunbeams:SetEnabled(true)
+			end
 
-			-- Setup Reveal Card with mystery fill-in
+			-- Setup floating Pet Reveal UI (Name + Rarity above, +$/s + Final Size below, CLICK TO CONTINUE)
 			local fillIn = EggHatchMath.MakeLetterReveal(string.upper(res.pet.name))
 			hatchTitle.Text = fillIn(0) or "?????"
 			hatchTitle.TextColor3 = Color3.new(1, 1, 1)
@@ -1465,22 +1937,48 @@ function RollController.Init(rootGui: ScreenGui)
 			if oldGrad then
 				oldGrad:Destroy()
 			end
-			hStroke.Color = rar.Color
-			local sizePrefix = if res.pet.sizeTitle then (res.pet.sizeTitle .. " ") else ""
+
 			local mutText = if res.pet.mutation ~= "None" then ("[%s] "):format(string.upper(res.pet.mutation)) else ""
-			local luckyText = if res.pet.isLuckyCatch and res.pet.luckyTier then ("  •  " .. res.pet.luckyTier) else ""
-			hatchMut.Text = sizePrefix .. mutText .. string.upper(res.pet.rarity) .. luckyText
+			local oddsSub = if (res.pet.oneIn or 1) >= 10 then ("  •  " .. RollFXMath.OddsText(res.pet.oneIn)) else ""
+			hatchMut.Text = mutText .. res.pet.rarity .. oddsSub
 			hatchMut.TextColor3 = rar.Color
 			hatchMut.Visible = false
-			hatchBody.Text = ("Zone: %s  |  $%s/s"):format(res.zoneName, NumberFormat.Format(res.pet.finalIncome)) .. (if res.pet.autoSold then ("  •  AUTO-SOLD +$" .. NumberFormat.Format(res.pet.autoSellValue or 0)) else "")
+
+			local autoSoldSuffix = if res.pet.autoSold then ("  •  AUTO-SOLD +$" .. NumberFormat.Format(res.pet.autoSellValue or 0)) else ""
+			hatchBody.Text = ("+$%s/s%s"):format(NumberFormat.Format(res.pet.finalIncome), autoSoldSuffix)
 			hatchBody.Visible = false
-			hatchCard.Visible = true
-			punchGui(hatchCard, 0.35, 0.5)
+
+			local finalSizeName = if targetSizeSteps > 0 then (res.pet.sizeTitle or PetRoll.SizeTitleForSteps(targetSizeSteps)) else nil
+			local oldPetSizeGrad = hatchSizeLbl:FindFirstChildOfClass("UIGradient")
+			if oldPetSizeGrad then
+				oldPetSizeGrad:Destroy()
+			end
+			if finalSizeName and finalSizeName ~= "" then
+				local titles = MutationsConfig.Size.Titles
+				local cfgEntry = titles[math.min(targetSizeSteps, #titles)]
+				local finalSizeColor = RollFXMath.SizeTitleColor(targetSizeSteps, if cfgEntry then cfgEntry.Color else nil)
+				hatchSizeLbl.Text = string.upper(finalSizeName)
+				hatchSizeLbl.TextColor3 = Color3.new(1, 1, 1)
+				local sGrad = Instance.new("UIGradient")
+				sGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), finalSizeColor)
+				sGrad.Rotation = 90
+				sGrad.Parent = hatchSizeLbl
+				hatchSizeLbl.Visible = false
+			else
+				hatchSizeLbl.Text = res.zoneName
+				hatchSizeLbl.TextColor3 = Color3.fromRGB(220, 232, 255)
+				hatchSizeLbl.Visible = false
+			end
+
+			revealFrame.Visible = true
+			punchGui(hatchTitle, 0.3, 0.4)
 
 			-- Allow click/tap to continue after skip delay
 			local revealTapped = false
 			local revealStart = os.clock()
+			local lastRevealBeam = revealStart
 			local lockedIn = false
+			local prevRevealText = hatchTitle.Text
 			inputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 				if gameProcessed then
 					return
@@ -1492,9 +1990,13 @@ function RollController.Init(rootGui: ScreenGui)
 				end
 			end)
 
-			local totalRevealDuration = if isShortCutscene then 2.2 else (1.1 + EggHatchMath.DEFAULT_SHOW_TIME)
+			local lockInTime = 0.85
+			local totalRevealDuration = if isShortCutscene then 2.2 else (lockInTime + EggHatchMath.DEFAULT_SHOW_TIME)
 			while not revealTapped do
-				local t = os.clock() - revealStart
+				local now = os.clock()
+				local t = now - revealStart
+				local dt = math.clamp(now - lastRevealBeam, 1 / 240, 0.1)
+				lastRevealBeam = now
 
 				-- Pet pop-out scale + hop + gentle showcase breathing
 				local popScale, hopY = EggHatchMath.ComputePetPopScale(t, EggHatchMath.PET_POP_DURATION)
@@ -1502,16 +2004,18 @@ function RollController.Init(rootGui: ScreenGui)
 				local bob = if t > EggHatchMath.PET_POP_DURATION then math.sin((t - EggHatchMath.PET_POP_DURATION) * 3.2) * 0.14 else 0
 				petVisual:PivotTo(petBasePivot + Vector3.new(0, hopY + bob, 0))
 
-				-- Letter-by-letter mystery reveal over 1.1s, then lock in
+				-- Letter-by-letter mystery reveal over lockInTime, then lock in
 				if not lockedIn then
 					if not isShortCutscene then
-						local fillProg = math.clamp(t / 1.1, 0, 1)
+						local fillProg = math.clamp(t / lockInTime, 0, 1)
 						local nextText = fillIn(fillProg)
-						if nextText then
+						if nextText and nextText ~= prevRevealText then
+							prevRevealText = nextText
 							hatchTitle.Text = nextText
+							playRollSound("LetterTick", 0.22, 1 + fillProg * 0.5)
 						end
 					end
-					if isShortCutscene or t >= 1.1 then
+					if isShortCutscene or t >= lockInTime then
 						lockedIn = true
 						hatchTitle.Text = string.upper(res.pet.name)
 						hatchTitle.TextColor3 = Color3.new(1, 1, 1)
@@ -1521,20 +2025,33 @@ function RollController.Init(rootGui: ScreenGui)
 						grad.Parent = hatchTitle
 						hatchMut.Visible = true
 						hatchBody.Visible = true
+						hatchSizeLbl.Visible = true
 						continueHint.Visible = true
 						punchGui(hatchTitle, 0.35, 0.55)
-						punchGui(hatchBody, 0.25, 0.45)
+						punchGui(hatchMut, 0.25, 0.4)
+						punchGui(hatchBody, 0.3, 0.45)
+						punchGui(hatchSizeLbl, 0.35, 0.5)
 
 						fxFlash(rar.Color, 0.35, 0.6)
 						fxRing(rar.Color, 0.8, 60)
 						punchFOV(8, 0.06, 0.5)
+						playRollSound("BassHit")
+						playRollSound("CoinBurst")
+						playRollSound("RewardShine")
 						if res.pet.isLuckyCatch or rar.Glow then
-							playRollSound("LevelUp", 0.85, 1.0)
+							playRollSound("RareReveal")
+							task.delay(0.1, function()
+								playRollSound("LevelUp", 0.6, 1.15)
+							end)
 						else
-							playRollSound("TapBonusXp", 0.55, 1.25)
+							playRollSound("Reveal")
 						end
 						if res.pet.autoSold then
 							ClientState.Notify("Auto-sold for $" .. NumberFormat.Format(res.pet.autoSellValue or 0), UIStyle.Colors.MoneyText)
+						end
+						RollVFX.SpawnGroundRing(spot, 0, rar.Color, math.max(6, petBoxSize.Magnitude * 1.4), 0.9, 0.2)
+						if popTier >= 2 then
+							RollVFX.SpawnConfetti(petBoxCenter + Vector3.new(0, petBoxSize.Y * 0.4, 0), rar.Color, accentColor, 18 * popTier)
 						end
 						emitBurst(petBoxCenter, {
 							Count = 70,
@@ -1549,7 +2066,6 @@ function RollController.Init(rootGui: ScreenGui)
 					end
 				end
 
-				-- Camera auto-framing & gentle orbit around spawned pet
 				if cam then
 					local vp = cam.ViewportSize
 					local camParams = EggHatchMath.ComputeRevealCameraParams(
@@ -1566,6 +2082,9 @@ function RollController.Init(rootGui: ScreenGui)
 					local curCf = explodeCamCf:Lerp(targetCf, blend)
 					local curFov = explodeFov + (camParams.fov - explodeFov) * blend
 					applyCameraEffects(curCf, curFov, 0.4)
+					if sunbeams then
+						sunbeams:Update(petBoxCenter, cam.CFrame.Position, math.max(12, petBoxSize.Magnitude * 2.8), rar.Color, dt)
+					end
 				end
 
 				if t >= totalRevealDuration then
@@ -1585,13 +2104,43 @@ function RollController.Init(rootGui: ScreenGui)
 			inputConn:Disconnect()
 		end
 		skipBtn.Visible = false
-		hatchCard.Visible = false
+		revealFrame.Visible = false
 		continueHint.Visible = false
+		if sunbeams then
+			sunbeams:Destroy()
+		end
 		if fxGui then
 			fxGui:Destroy()
 		end
-		if rollZoneBanner and rollZoneBanner.Parent then
-			rollZoneBanner:Destroy()
+		if cineGui then
+			cineGui:Destroy()
+		end
+		if rollDust then
+			rollDust:Destroy()
+		end
+		if speedLines then
+			speedLines:Destroy()
+		end
+		if popDim then
+			popDim:Destroy(0.4)
+		end
+		if windLoop then
+			windLoop:Stop(0.2)
+			windLoop = nil
+		end
+		if luckMeter then
+			luckMeter:Destroy()
+		end
+		if areaBanner then
+			areaBanner:Destroy()
+		end
+		if surfMount then
+			surfMount:Destroy()
+			surfMount = nil
+		end
+		if surfBuddies then
+			surfBuddies:Destroy()
+			surfBuddies = nil
 		end
 		if eggVisual then
 			eggVisual:Destroy()
@@ -1604,6 +2153,7 @@ function RollController.Init(rootGui: ScreenGui)
 			cam.CameraType = prevCamType
 			cam.FieldOfView = prevFov
 		end
+		ClientAudio.SetMusicTrack("Music")
 		ClientState.SetHudVisible(true)
 		requiresExitFromStrip = true
 		stripCooldownUntil = os.clock() + 0.8
@@ -1627,6 +2177,7 @@ function RollController.Init(rootGui: ScreenGui)
 
 		isAiming = true
 		ClientState.SetHudVisible(false)
+		ClientAudio.SetMusicTrack("ThrowSequence")
 
 		local animateScript = char:FindFirstChild("Animate") :: LocalScript?
 		local prevAnimateDisabled = if animateScript and animateScript:IsA("LocalScript") then animateScript.Disabled else false
@@ -1661,6 +2212,7 @@ function RollController.Init(rootGui: ScreenGui)
 		local rig = getCharRig(char)
 		local trailCfg = TrailsConfig.Get(ClientState.Data.EquippedTrail)
 		local previewEgg = spawnZoneEggVisual(AreasConfig.Get(1), trailCfg)
+		setVisualScale(previewEgg, 0.22)
 		setVisualCFrame(previewEgg, CFrame.new(getHandThrowPosition(rig, standPos)))
 
 		local cam = Workspace.CurrentCamera
@@ -1698,6 +2250,7 @@ function RollController.Init(rootGui: ScreenGui)
 
 		meterStartTime = os.clock()
 		meterVal = 0
+		lastMeterStep = -1
 		sliderPill.Position = UDim2.fromScale(0.5, 0.93)
 		meterPowerLbl.Text = "+0"
 		tapCatcher.Visible = true
