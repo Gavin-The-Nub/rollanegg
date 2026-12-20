@@ -3,8 +3,8 @@
 --   1. Blue/Red Diagonal Split Intro ("Curtain Reveal") while spawning off-map Pocket Arena at Y = 4000
 --   2. Arena Staging: LocalPlayer avatar on PlayerPad, Surf Buddies flanking, Boss on BossPad, egg/surfMount parked at gatePos
 --   3. Turn-Based Timing Loop (Player-first):
---      - Vertical Moving Power Bar -> locks barPos
---      - Windup + Circular Bonus Ring -> evaluates "perfect" / "great" / "none"
+--      - Hit 1: Vertical Moving Power Bar ONLY -> locks barPos
+--      - Hits 2+: Windup + Circular Bonus Ring ONLY -> evaluates "perfect" / "great" / "none"
 --      - Procedural Player Attack ("Charge -> Dash Strike")
 --      - Win Check -> if boss survives, Procedural Boss Attack ("Red Telegraph -> Lunge Slam")
 --   4. Server-Authoritative Turn Replay via Roll_ResolveGuardianClash:InvokeServer(rollId, turns)
@@ -28,6 +28,8 @@ local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
 local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local SurfMath = require(Shared:WaitForChild("SurfMath"))
 local BattleArenaStage = require(script.Parent:WaitForChild("BattleArenaStage"))
+local BossFightSFX = require(script.Parent:WaitForChild("BossFightSFX"))
+local BossFightVFX = require(script.Parent:WaitForChild("BossFightVFX"))
 local BossRigAnimator = require(script.Parent:WaitForChild("BossRigAnimator"))
 local ClientAudio = require(script.Parent:WaitForChild("ClientAudio"))
 local GuardianClashUI = require(script.Parent:WaitForChild("GuardianClashUI"))
@@ -45,6 +47,8 @@ local BATTLE_FOV = 54
 
 type StageContext = {
 	ui: GuardianClashUI.ClashUIHandle,
+	vfx: BossFightVFX.BossVfxHandle,
+	sfx: BossFightSFX.SfxSession,
 	layout: GuardianFightMath.ArenaLayoutResult,
 	boss: BossRigAnimator.BossHandle?,
 	bossPos: Vector3,
@@ -204,11 +208,7 @@ local function playPlayerAttack(
 		ctx.ui:SpawnHitPopup("GREAT! +25%", COLOR_GREEN, true)
 	end
 
-	ClientAudio.PlaySound(
-		"BassHit",
-		if isPerfect then 0.78 elseif bonus == "great" then 0.65 else 0.52,
-		if isPerfect then 1.22 elseif bonus == "great" then 1.1 else 0.95
-	)
+	ctx.sfx:PlayUiHitBonus(bonus)
 
 	if ctx.boss then
 		ctx.boss:FlashHit(if isPerfect then COLOR_GOLD else Color3.new(1, 1, 1), 0.14)
@@ -368,15 +368,17 @@ local function playBossAttack(
 	return nextPlayerHp
 end
 
-local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
+local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number): boolean
 	ctx.ui:SetBossHp(0, bossMaxHp)
 	local skipped = false
 	ctx.ui:ShowSkipButton(function()
 		skipped = true
 	end)
 
-	-- 1. Hit-Stop (0.12s) with camera zoom (FOV 54 -> 46)
-	local hsDur = GuardianFightMath.HITSTOP_DURATION
+	-- 1. Hit-Stop (0.14s) with white flash, KO impact SFX, and camera punch (FOV 54 -> 44)
+	local hsDur = 0.14
+	ctx.ui:FlashScreen(Color3.new(1, 1, 1), 0.55, 0.16)
+	ctx.sfx:PlayKoImpact()
 	local hsStart = os.clock()
 	while not skipped and (os.clock() - hsStart) < hsDur do
 		local now = os.clock()
@@ -384,30 +386,25 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 		ctx.stepBoss(now)
 		if ctx.cam then
 			ctx.cam.CFrame = CFrame.lookAt(ctx.layout.battleCamPos, ctx.bossPos + Vector3.new(0, 4, 0))
-			ctx.cam.FieldOfView = BATTLE_FOV - 8 * u
+			ctx.cam.FieldOfView = BATTLE_FOV - 10 * u
 		end
 		RunService.RenderStepped:Wait()
 	end
 
-	-- 2. KO Stagger (0.55s): shake, -25 deg pitch, double white flash, smoke puffs, KO! banner
+	-- 2. KO Stagger (0.50s): KO! banner, stagger sparks, ascending crack ticks, boss recoil + flashes
+	local stagDur = 0.50
 	if not skipped then
 		ctx.ui:ShowOutcomeBanner("KO!", COLOR_GOLD, nil)
-		ClientAudio.PlaySound("BassHit", 0.8, 0.88)
+		ctx.sfx:PlayStaggerTick(1)
+		ctx.vfx:SpawnKoStaggerSparks(ctx.bossPos + Vector3.new(0, 4, 0), ctx.color)
 		if ctx.boss then
 			ctx.boss:FlashHit(Color3.new(1, 1, 1), 0.16)
-			ctx.boss:TriggerGesture("Recoil", GuardianFightMath.DEFEAT_STAGGER_DURATION)
+			ctx.boss:TriggerGesture("Recoil", stagDur)
 		end
-		RollVFX.EmitBurst(ctx.bossPos + Vector3.new(0, 4, 0), {
-			Count = if ctx.isLowGraphics then 8 else 18,
-			Color = ColorSequence.new(Color3.fromRGB(240, 240, 245), Color3.fromRGB(165, 170, 180)),
-			Speed = NumberRange.new(6, 15),
-			Lifetime = NumberRange.new(0.35, 0.7),
-		})
 	end
 
 	local koPitch = (if ctx.boss and ctx.boss.facesPlusZ then -1 else 1) * math.rad(25)
 	local secondFlashDone = false
-	local stagDur = GuardianFightMath.DEFEAT_STAGGER_DURATION
 	local stagStart = os.clock()
 	while not skipped and (os.clock() - stagStart) < stagDur do
 		local now = os.clock()
@@ -415,15 +412,11 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 		local dt = ctx.stepBoss(now)
 		if u >= 0.5 and not secondFlashDone then
 			secondFlashDone = true
+			ctx.sfx:PlayStaggerTick(2)
+			ctx.vfx:SpawnKoStaggerSparks(ctx.bossPos + Vector3.new(0, 5, 0), ctx.color)
 			if ctx.boss then
-				ctx.boss:FlashHit(Color3.new(1, 1, 1), 0.16)
+				ctx.boss:FlashHit(COLOR_GOLD, 0.16)
 			end
-			RollVFX.EmitBurst(ctx.bossPos + Vector3.new(0, 5, 0), {
-				Count = if ctx.isLowGraphics then 6 else 14,
-				Color = Color3.fromRGB(235, 235, 245),
-				Speed = NumberRange.new(7, 14),
-				Lifetime = NumberRange.new(0.3, 0.6),
-			})
 		end
 		if ctx.boss then
 			local shakeX = (math.random() - 0.5) * 2.2
@@ -442,36 +435,41 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 				ctx.layout.battleCamPos + Vector3.new(sx, 0, 0),
 				ctx.bossPos + Vector3.new(0, 4, 0)
 			)
-			ctx.cam.FieldOfView = 46
+			ctx.cam.FieldOfView = 44
 		end
 		RunService.RenderStepped:Wait()
 	end
 
-	-- 3. Spiral Pop (0.95s): DefeatSpiralSample lift + spin + shrink + fade -> starburst
-	local spiralDur = GuardianFightMath.DEFEAT_SPIRAL_DURATION
+	-- 3. Spiral Implosion & Supernova Detonation (0.85s)
+	local spiralDur = 0.85
+	if not skipped then
+		ctx.sfx:PlaySpiralRiser()
+	end
 	local spiralStart = os.clock()
 	while not skipped and (os.clock() - spiralStart) < spiralDur do
 		local now = os.clock()
 		local u = math.clamp((now - spiralStart) / spiralDur, 0, 1)
 		local dt = ctx.stepBoss(now)
 		local sample = GuardianFightMath.DefeatSpiralSample(u)
+		local liftedPos = ctx.bossPos + Vector3.new(0, sample.heightOffset, 0)
 		if ctx.boss then
 			ctx.boss:SetScaleAndFade(sample.scale, sample.fade)
 			ctx.boss:SetTransform(
-				ctx.bossPos + Vector3.new(0, sample.heightOffset, 0),
+				liftedPos,
 				ctx.playerPadPos,
 				koPitch,
 				sample.yawRad,
 				0
 			)
 		end
+		ctx.vfx:UpdateImplosionCore(liftedPos + Vector3.new(0, 2.5, 0), u, ctx.color)
 		ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), now - spiralStart, dt)
 		if ctx.cam then
 			ctx.cam.CFrame = CFrame.lookAt(
 				ctx.layout.battleCamPos,
 				ctx.bossPos + Vector3.new(0, 4 + sample.heightOffset * 0.65, 0)
 			)
-			ctx.cam.FieldOfView = 46 + 6 * u
+			ctx.cam.FieldOfView = 44 + 8 * u
 		end
 		RunService.RenderStepped:Wait()
 	end
@@ -481,47 +479,105 @@ local function playBossDefeatCutscene(ctx: StageContext, bossMaxHp: number)
 	end
 
 	local burstPos = ctx.bossPos + Vector3.new(0, 14, 0)
-	if not skipped then
-		RollVFX.SpawnShockwave(burstPos, COLOR_GOLD, 28, 0.5)
-		RollVFX.EmitBurst(burstPos, {
-			Count = if ctx.isLowGraphics then 12 else 32,
-			Color = ColorSequence.new(COLOR_GOLD, Color3.new(1, 1, 1)),
-			Speed = NumberRange.new(12, 26),
-			Lifetime = NumberRange.new(0.45, 0.9),
-		})
-		if ctx.cam then
-			RollVFX.SpawnRays(burstPos, ctx.cam.CFrame.Position, COLOR_GOLD, 14, 18, 0.55)
-		end
-		ClientAudio.PlaySound("EggBurst", 0.75, 1.15)
+	if skipped then
+		ctx.sfx:Cancel()
+		ctx.vfx:ClearImplosionCore()
+	else
+		ctx.ui:FlashScreen(COLOR_GOLD, 0.50, 0.28)
+		ctx.vfx:SpawnSupernovaShatter(
+			burstPos,
+			if ctx.cam then ctx.cam.CFrame.Position else nil,
+			ctx.color
+		)
+		ctx.sfx:PlaySupernovaShatter()
 	end
 
-	ctx.ui:HideSkipButton()
+	return skipped
 end
 
-local function playRewardCutscene(ctx: StageContext, finalRes: any)
+local function playRewardCutscene(ctx: StageContext, finalRes: any, phase1Skipped: boolean)
 	if finalRes.newlyDefeated == true then
+		local skipped = phase1Skipped
+		if not skipped then
+			ctx.ui:ShowSkipButton(function()
+				skipped = true
+			end)
+		end
+
+		local burstPos = ctx.bossPos + Vector3.new(0, 14, 0)
+		local restOrbPos = ctx.bossPadPos + Vector3.new(0, 1.5, 0)
+
+		-- Phase 2A: Golden Orb Drop & Double Bounce (0.75s, skippable)
+		if not skipped then
+			local dropDur = GuardianFightMath.ORB_DROP_DURATION
+			local dropStart = os.clock()
+			local lastBounceIndex = 0
+			while not skipped and (os.clock() - dropStart) < dropDur do
+				local now = os.clock()
+				local u = math.clamp((now - dropStart) / dropDur, 0, 1)
+				local dt = ctx.stepBoss(now)
+				local sample = GuardianFightMath.OrbDropSample(u, burstPos, ctx.bossPadPos)
+				ctx.vfx:UpdateRewardOrb(sample.pos, 1.0, 0.2)
+				if sample.bounceIndex > lastBounceIndex then
+					lastBounceIndex = sample.bounceIndex
+					ctx.vfx:SpawnOrbBounceRing(ctx.bossPadPos)
+					ctx.sfx:PlayOrbBounce(sample.bounceIndex)
+				end
+				ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), now - dropStart, dt)
+				if ctx.cam then
+					local camPos = ctx.layout.battleCamPos:Lerp(ctx.layout.captureCamPos, u * 0.65)
+					ctx.cam.CFrame = CFrame.lookAt(camPos, sample.pos)
+					ctx.cam.FieldOfView = 52 - 2 * u
+				end
+				RunService.RenderStepped:Wait()
+			end
+		end
+
+		-- Phase 2B: Pedestal Spotlight & Hatch Swell (0.50s, skippable)
+		if not skipped then
+			ctx.vfx:StartPedestalSpotlight(ctx.bossPadPos, ctx.color)
+			local hatchDur = GuardianFightMath.ORB_HATCH_DURATION
+			local hatchStart = os.clock()
+			while not skipped and (os.clock() - hatchStart) < hatchDur do
+				local now = os.clock()
+				local elapsed = now - hatchStart
+				local u = math.clamp(elapsed / hatchDur, 0, 1)
+				local dt = ctx.stepBoss(now)
+				local pulse = 0.5 + 0.5 * math.sin(elapsed * 28)
+				local orbScale = 1.0 + 0.65 * u + 0.14 * pulse
+				local glowAlpha = math.clamp(0.25 + 0.75 * u, 0, 1)
+				ctx.vfx:UpdateRewardOrb(restOrbPos, orbScale, glowAlpha)
+				ctx.vfx:StepPedestalSpotlight(elapsed)
+				ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
+				if ctx.cam then
+					local camPos = ctx.layout.battleCamPos:Lerp(ctx.layout.captureCamPos, 0.65 + 0.35 * u)
+					ctx.cam.CFrame = CFrame.lookAt(camPos, restOrbPos)
+					ctx.cam.FieldOfView = 50 - 3 * u
+				end
+				RunService.RenderStepped:Wait()
+			end
+		end
+
+		ctx.ui:HideSkipButton()
+
+		if skipped then
+			ctx.sfx:Cancel()
+			ctx.vfx:ClearRewardOrb()
+			ctx.vfx:StartPedestalSpotlight(ctx.bossPadPos, ctx.color)
+		else
+			ctx.ui:FlashScreen(Color3.new(1, 1, 1), 0.45, 0.24)
+			ctx.vfx:SpawnPetHatchBurst(restOrbPos, ctx.layout.captureCamPos, ctx.color)
+			ctx.sfx:PlayPetHatchBurst()
+			ctx.sfx:PlayPetUnlockFanfare()
+		end
+
+		-- Phase 3: 3D Pet Showcase & Orbiting Camera
 		local miniBasePos = ctx.bossPadPos + Vector3.new(0, 0.2, 0)
 		local miniBoss = BossRigAnimator.Spawn(ctx.modelName, miniBasePos, 5, ctx.layout.captureCamPos)
 		ctx.setMiniBoss(miniBoss)
-
-		RollVFX.SpawnShockwave(miniBasePos + Vector3.new(0, 1.8, 0), COLOR_GOLD, 18, 0.5)
-		RollVFX.EmitBurst(miniBasePos + Vector3.new(0, 2.2, 0), {
-			Count = if ctx.isLowGraphics then 10 else 26,
-			Color = ColorSequence.new(COLOR_GOLD, Color3.new(1, 1, 1)),
-			Speed = NumberRange.new(8, 20),
-			Lifetime = NumberRange.new(0.4, 0.85),
-		})
-		if ctx.cam then
-			RollVFX.SpawnRays(
-				miniBasePos + Vector3.new(0, 2.5, 0),
-				ctx.layout.captureCamPos,
-				COLOR_GOLD,
-				14,
-				15,
-				1.2
-			)
+		if miniBoss then
+			miniBoss:SetScaleAndFade(GuardianFightMath.PetPopScale(0), 0)
 		end
-		ClientAudio.PlaySound("RewardShine", 0.85, 1.0)
 
 		local continued = false
 		local buffText = formatBuffText(finalRes.guardianBuff, ctx.areaKey)
@@ -532,35 +588,66 @@ local function playRewardCutscene(ctx: StageContext, finalRes: any)
 		local revStart = os.clock()
 		local revDur = GuardianFightMath.REWARD_SHOWCASE_DURATION
 		local lastTick = revStart
+		local popDone = false
+		local nextFireworkAt = 0.9
 		while not continued and (os.clock() - revStart) < revDur do
 			local now = os.clock()
 			local elapsed = now - revStart
 			local dt = math.clamp(now - lastTick, 1 / 240, 0.1)
 			lastTick = now
+
+			ctx.vfx:StepPedestalSpotlight(elapsed)
+			local camPos, lookPos = GuardianFightMath.ShowcaseOrbitCamera(
+				elapsed,
+				ctx.bossPadPos,
+				ctx.layout.captureCamPos
+			)
+
 			if miniBoss then
-				local hopY = math.abs(math.sin(elapsed * 8.5)) * 2.2
-				miniBoss:SetTransform(miniBasePos + Vector3.new(0, hopY, 0), ctx.layout.captureCamPos)
+				if not popDone then
+					local popAlpha = math.clamp(elapsed / GuardianFightMath.PET_POPIN_DURATION, 0, 1)
+					miniBoss:SetScaleAndFade(GuardianFightMath.PetPopScale(popAlpha), 0)
+					if popAlpha >= 1 then
+						popDone = true
+					end
+				end
+				local hopY = math.abs(math.sin(elapsed * 7.5)) * 2.0
+				local twirlYaw = if elapsed > GuardianFightMath.PET_POPIN_DURATION
+					then math.sin((elapsed - GuardianFightMath.PET_POPIN_DURATION) * 2.8) * 0.45
+					else 0
+				miniBoss:SetTransform(miniBasePos + Vector3.new(0, hopY, 0), camPos, 0, twirlYaw, 0)
 				miniBoss:Update(dt, elapsed)
 			end
+
 			if ctx.cam then
-				ctx.cam.CFrame = CFrame.lookAt(ctx.layout.captureCamPos, miniBasePos + Vector3.new(0, 2.4, 0))
-				ctx.cam.FieldOfView = 50
+				ctx.cam.CFrame = CFrame.lookAt(camPos, lookPos)
+				ctx.cam.FieldOfView = 48
 			end
+
+			if not ctx.isLowGraphics and elapsed >= nextFireworkAt then
+				nextFireworkAt += 0.9
+				ctx.vfx:SpawnCelebrationFirework(ctx.bossPadPos, ctx.color)
+				ctx.sfx:PlayFireworkPop()
+			end
+
 			RunService.RenderStepped:Wait()
 		end
 	else
+		ctx.ui:HideSkipButton()
+		if phase1Skipped then
+			return
+		end
+
+		ctx.vfx:SpawnPetHatchBurst(
+			ctx.bossPos + Vector3.new(0, 4, 0),
+			if ctx.cam then ctx.cam.CFrame.Position else nil,
+			COLOR_GREEN
+		)
+		ctx.sfx:PlayGateClearedFanfare()
 		ctx.ui:ShowOutcomeBanner("GATE CLEARED!", COLOR_GREEN, ctx.guardianName .. " defeated!")
-		RollVFX.SpawnShockwave(ctx.bossPos + Vector3.new(0, 4, 0), COLOR_GREEN, 26, 0.5)
-		RollVFX.EmitBurst(ctx.bossPos + Vector3.new(0, 4, 0), {
-			Count = if ctx.isLowGraphics then 8 else 22,
-			Color = ColorSequence.new(COLOR_GREEN, Color3.new(1, 1, 1)),
-			Speed = NumberRange.new(10, 20),
-			Lifetime = NumberRange.new(0.35, 0.75),
-		})
-		ClientAudio.PlaySound("RewardShine", 0.75, 1.05)
 
 		local startT = os.clock()
-		while (os.clock() - startT) < 0.9 do
+		while (os.clock() - startT) < 1.1 do
 			local now = os.clock()
 			local dt = ctx.stepBoss(now)
 			ctx.updateBuddies(ctx.playerPadPos + Vector3.new(0, 1.8, 0), now - startT, dt)
@@ -622,7 +709,8 @@ function GuardianFightDirector.Run(
 	cam: Camera?,
 	zoneColor: Color3?,
 	isLowGraphics: boolean?,
-	onFightStart: (() -> ())?
+	onFightStart: (() -> ())?,
+	customResolve: ((turns: { GuardianClashMath.TurnInput }, stats: any, playerHp: number, bossHp: number) -> any)?
 ): any
 	local color = zoneColor or Color3.fromRGB(255, 190, 90)
 	local lowGfx = isLowGraphics == true
@@ -651,6 +739,8 @@ function GuardianFightDirector.Run(
 	local hipToRoot = computeHipToRoot(char, hrp, hum)
 
 	local ui = GuardianClashUI.Create()
+	local vfx = BossFightVFX.Create(lowGfx)
+	local sfx = BossFightSFX.Create()
 	local baseFov = if cam then cam.FieldOfView else 70
 
 	local arena: BattleArenaStage.BattleArenaHandle? = nil
@@ -714,6 +804,8 @@ function GuardianFightDirector.Run(
 	end
 
 	local function cleanup()
+		sfx:Cancel()
+		vfx:Cleanup()
 		destroyStageActors()
 		restoreMountainState()
 		ui:Destroy()
@@ -894,6 +986,8 @@ function GuardianFightDirector.Run(
 
 		local ctx: StageContext = {
 			ui = ui,
+			vfx = vfx,
+			sfx = sfx,
 			layout = layout,
 			boss = boss,
 			bossPos = bossPos,
@@ -935,7 +1029,7 @@ function GuardianFightDirector.Run(
 
 		-- Set battle camera, show Top VS HUD, and open the split curtain
 		applyBattleCamera(cam, layout, os.clock(), 0, 0)
-		ui:ShowBattleHud(playerName, stats.playerMaxHp, guardianName, stats.bossMaxHp)
+		ui:ShowBattleHud(playerName, stats.playerMaxHp, guardianName, stats.bossMaxHp, modelName, color)
 		ui:OpenCurtain(GuardianFightMath.CURTAIN_OPEN_DURATION)
 
 		if boss then
@@ -958,76 +1052,94 @@ function GuardianFightDirector.Run(
 
 		-- 2. Turn-Based Combat Loop
 		local turns: { GuardianClashMath.TurnInput } = {}
+		local comboStreak = 0
 
 		while playerHp > 0 and bossHp > 0 and #turns < GuardianClashMath.MAX_TURNS do
+			local turnIndex = #turns + 1
 			ui:SpawnHitPopup("YOUR TURN!", COLOR_CYAN, false)
 
-			-- Step 2a: Vertical Moving Power Bar
-			local barLocked = false
-			local barPos = 0.25
-			ui:ShowTimingBar(function()
-				barLocked = true
-			end)
+			local barPos = 1.0
+			local bonus = "none"
 
-			local barStart = os.clock()
-			while not barLocked and (os.clock() - barStart) < GuardianFightMath.TIMING_BAR_TIMEOUT do
-				local now = os.clock()
-				local elapsed = now - barStart
-				local dt = stepBoss(now)
-				barPos = GuardianFightMath.TimingBarPosition(elapsed)
-				local previewDmg = GuardianClashMath.ComputeTurnDamage(stats.baseAttack, barPos, "none")
-				ui:UpdateTimingBar(barPos, previewDmg)
-				if boss then
-					boss:SetTransform(bossPos, playerPadPos)
-				end
-				setPlayerPose(playerStandPos, bossPadPos, 0, 0, 0)
-				updateBuddies(playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
-				applyBattleCamera(cam, layout, now, 0, 0)
-				RunService.RenderStepped:Wait()
-			end
-
-			if not barLocked then
+			if turnIndex == 1 then
+				-- Hit 1: Vertical Moving Power Bar ONLY
+				local barLocked = false
 				barPos = 0.25
-			end
-			ui:HideTimingBar()
-			ClientAudio.PlaySound("EggWobble", 0.45, 0.88 + barPos * 0.45)
+				ui:ShowTimingBar(function()
+					barLocked = true
+				end)
 
-			-- Step 2b: Attack Windup + Circular Bonus Ring
-			local targetDeg = math.random(60, 300)
-			local startAngleDeg = (targetDeg + 180) % 360
-			local auraColor = colorForBarPos(barPos)
-			local bonusClicked = false
-			local needleDeg = startAngleDeg
-
-			ui:ShowBonusRing(targetDeg, function()
-				bonusClicked = true
-			end)
-
-			local ringStart = os.clock()
-			local ringDur = GuardianFightMath.BONUS_RING_DURATION
-			while not bonusClicked and (os.clock() - ringStart) < ringDur do
-				local now = os.clock()
-				local elapsed = now - ringStart
-				local dt = stepBoss(now)
-				needleDeg = GuardianFightMath.BonusRingAngle(elapsed, startAngleDeg)
-				ui:UpdateBonusRing(needleDeg, math.max(0, ringDur - elapsed), ringDur)
-
-				local pulse = 0.5 + 0.5 * math.sin(elapsed * 14)
-				setChargeAura(true, auraColor, pulse)
-				setPlayerPose(playerStandPos, bossPadPos, math.rad(12), 0, 0)
-				if boss then
-					boss:SetTransform(bossPos, playerPadPos)
+				local barStart = os.clock()
+				while not barLocked and (os.clock() - barStart) < GuardianFightMath.TIMING_BAR_TIMEOUT do
+					local now = os.clock()
+					local elapsed = now - barStart
+					local dt = stepBoss(now)
+					barPos = GuardianFightMath.TimingBarPosition(elapsed)
+					local previewDmg = GuardianClashMath.ComputeTurnDamage(stats.baseAttack, barPos, "none")
+					ui:UpdateTimingBar(barPos, previewDmg)
+					if boss then
+						boss:SetTransform(bossPos, playerPadPos)
+					end
+					setPlayerPose(playerStandPos, bossPadPos, 0, 0, 0)
+					updateBuddies(playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
+					applyBattleCamera(cam, layout, now, 0, 0)
+					RunService.RenderStepped:Wait()
 				end
-				updateBuddies(playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
-				applyBattleCamera(cam, layout, now, 0, -1.2 * math.clamp(elapsed / 0.35, 0, 1))
-				RunService.RenderStepped:Wait()
+
+				if not barLocked then
+					barPos = 0.25
+				end
+				ui:HideTimingBar()
+				sfx:PlayUiLock(barPos)
+			else
+				-- Hits 2+: Attack Windup + Circular Bonus Ring ONLY
+				local targetDeg = math.random(60, 300)
+				local startAngleDeg = (targetDeg + 180) % 360
+				local auraColor = COLOR_GOLD
+				local bonusClicked = false
+				local needleDeg = startAngleDeg
+
+				ui:ShowBonusRing(targetDeg, function()
+					bonusClicked = true
+				end)
+
+				local ringStart = os.clock()
+				local ringDur = GuardianFightMath.BONUS_RING_DURATION
+				while not bonusClicked and (os.clock() - ringStart) < ringDur do
+					local now = os.clock()
+					local elapsed = now - ringStart
+					local dt = stepBoss(now)
+					needleDeg = GuardianFightMath.BonusRingAngle(elapsed, startAngleDeg)
+					ui:UpdateBonusRing(needleDeg, math.max(0, ringDur - elapsed), ringDur)
+
+					local pulse = 0.5 + 0.5 * math.sin(elapsed * 14)
+					setChargeAura(true, auraColor, pulse)
+					setPlayerPose(playerStandPos, bossPadPos, math.rad(12), 0, 0)
+					if boss then
+						boss:SetTransform(bossPos, playerPadPos)
+					end
+					updateBuddies(playerPadPos + Vector3.new(0, 1.8, 0), elapsed, dt)
+					applyBattleCamera(cam, layout, now, 0, -1.2 * math.clamp(elapsed / 0.35, 0, 1))
+					RunService.RenderStepped:Wait()
+				end
+
+				setChargeAura(false)
+				bonus = if bonusClicked
+					then GuardianFightMath.EvaluateBonusHit(needleDeg, targetDeg)
+					else "none"
+				ui:HideBonusRing()
 			end
 
-			setChargeAura(false)
-			local bonus = if bonusClicked
-				then GuardianFightMath.EvaluateBonusHit(needleDeg, targetDeg)
-				else "none"
-			ui:HideBonusRing()
+			if bonus == "perfect" then
+				comboStreak += 1
+				ui:SetComboStreak(comboStreak, "PERFECT!")
+			elseif bonus == "great" then
+				comboStreak += 1
+				ui:SetComboStreak(comboStreak, "GREAT!")
+			else
+				comboStreak = 0
+				ui:SetComboStreak(0, nil)
+			end
 
 			table.insert(turns, {
 				bar = barPos,
@@ -1046,18 +1158,28 @@ function GuardianFightDirector.Run(
 			playerHp = playBossAttack(ctx, stats, playerHp)
 		end
 
-		-- 3. Server-Authoritative Verification
-		local okInvoke, resolveRes = pcall(function()
-			return ResolveClashRF:InvokeServer(rollId, turns)
-		end)
-		local finalRes = if okInvoke and typeof(resolveRes) == "table"
-			then resolveRes
-			else { ok = false, won = false }
+		-- 3. Server-Authoritative Verification (or Studio dev customResolve)
+		local finalRes: any
+		if customResolve then
+			local okCustom, customRes = pcall(function()
+				return customResolve(turns, stats, playerHp, bossHp)
+			end)
+			finalRes = if okCustom and typeof(customRes) == "table"
+				then customRes
+				else { ok = false, won = false }
+		else
+			local okInvoke, resolveRes = pcall(function()
+				return ResolveClashRF:InvokeServer(rollId, turns)
+			end)
+			finalRes = if okInvoke and typeof(resolveRes) == "table"
+				then resolveRes
+				else { ok = false, won = false }
+		end
 
 		-- 4. Outcome Cutscenes
 		if finalRes.won == true then
-			playBossDefeatCutscene(ctx, stats.bossMaxHp)
-			playRewardCutscene(ctx, finalRes)
+			local phase1Skipped = playBossDefeatCutscene(ctx, stats.bossMaxHp)
+			playRewardCutscene(ctx, finalRes, phase1Skipped)
 		else
 			playLoseSequence(ctx, stats.playerMaxHp)
 		end
