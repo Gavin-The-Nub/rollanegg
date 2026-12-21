@@ -15,10 +15,10 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages", "RewardsConfig", "MonetizationConfig", "CodesConfig",
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "AurasConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig", "IconImages", "RewardsConfig", "MonetizationConfig", "CodesConfig", "AnimalScaleConfig", "GuardiansConfig",
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
-	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat",
+	"Boosts", "SlopeMath", "RollMeterMath", "PetRoll", "NumberFormat", "AnimalVisuals", "GuardianClashMath",
 })
 local remotesFolder: { [string]: any } = {
 	Data_Sync = { FireClient = function() end },
@@ -79,6 +79,9 @@ local function fakeServices(svc: string)
 	if svc == "Workspace" then
 		return { FindFirstChild = function() return nil end }
 	end
+	if svc == "RunService" then
+		return { IsStudio = function() return false end }
+	end
 	return {}
 end
 
@@ -126,7 +129,7 @@ Runner.assertEq(RollService.StartRoll(plr, 0.5, -5).ok, false, "Rejects negative
 local res = RollService.StartRoll(plr, 0.9)
 Runner.assertEq(res.ok, true, "Roll starts without needing eggs")
 Runner.assertTrue(typeof(res.rollId) == "string" and #res.rollId > 0, "Returns rollId")
-Runner.assertEq(res.trailId, "StarterTrail", "Returns equipped trailId")
+Runner.assertEq(res.trailId, "", "Returns empty trailId when no index trail equipped")
 Runner.assertTrue(typeof(res.trajectory) == "table" and #res.trajectory > 0, "Returns trajectory")
 
 local dup = RollService.StartRoll(plr, 0.5)
@@ -293,7 +296,7 @@ local fakePlayersService = {
 }
 
 local serverFolder: { [string]: any } = {}
-local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService", "MonetizationService", "SettingsService" }
+local serverModules = { "PlayerDataService", "ShopService", "TrainingService", "RollService", "PlotService", "RewardService", "LeaderboardService", "MonetizationService", "SettingsService", "GuardianService" }
 for _, m in ipairs(serverModules) do
 	serverFolder[m] = { Name = m, _path = "src/ServerScriptService/" .. m .. ".luau" }
 end
@@ -446,7 +449,14 @@ local function makeMockInstance(className: string, name: string)
 			__add = function(a, b) return a.Position + b end,
 		}),
 		_children = {},
+		_attrs = {},
 	}
+	function inst:SetAttribute(k: string, v: any)
+		inst._attrs[k] = v
+	end
+	function inst:GetAttribute(k: string)
+		return inst._attrs[k]
+	end
 	function inst:IsA(cls: string): boolean
 		if inst.ClassName == cls then return true end
 		if cls == "BasePart" and inst.ClassName == "Part" then return true end
@@ -676,9 +686,54 @@ Runner.assertTrue(scaleCalled, "PlotService scaled cloned Animal model")
 Runner.assertTrue(pivotCalled, "PlotService positioned cloned Animal model via PivotTo")
 local snailVis = padsByIndex[1]:FindFirstChild("PetVisual")
 Runner.assertTrue(snailVis ~= nil, "PetVisual exists for cloned 3D Animal")
+Runner.assertEq(snailVis:GetAttribute("SpeciesModel"), "Snail", "PlotService sets SpeciesModel attribute on cloned PetVisual")
 Runner.assertTrue(snailVis:FindFirstChild("Highlight") ~= nil, "Gold mutation added Highlight to cloned 3D Animal")
+local normalScale = snailVis:GetScale()
+
+-- Huge pet on plot scales larger than normal pet
+rmData.PetInventory["pet-snail-huge"] = {
+	petId = "Forest_Snail",
+	modelName = "Snail",
+	name = "Snail",
+	rarity = "Common",
+	mutation = "None",
+	size = 1.5 ^ 3,
+	sizeSteps = 3,
+	sizeTitle = "HUGE",
+	finalIncome = 10,
+}
+padsByIndex[2].Position = Vector3.new(7.5, 1451.1, 0)
+padsByIndex[2].Size = Vector3.new(6, 0.8, 6)
+Runner.assertEq(visPlotSvc.PlacePet(realModelPlayer, "pet-snail-huge", 2).ok, true, "Placed HUGE Snail model on Pad_2")
+local hugeSnailVis = padsByIndex[2]:FindFirstChild("PetVisual")
+Runner.assertTrue(hugeSnailVis ~= nil, "PetVisual exists for HUGE 3D Animal")
+Runner.assertTrue(hugeSnailVis:GetScale() > normalScale, "HUGE pet on plot scales larger than normal pet")
 visPlotSvc.ReleasePlot(realModelPlayer)
 animalsFolder._children["Snail"] = nil
+
+-- AnimalVisuals size helpers scale monotonically across size tiers for plot, held, and hatch
+local AnimalVisuals = req(sharedFolder:WaitForChild("AnimalVisuals"))
+Runner.assertEq(AnimalVisuals.GetSizeSteps(nil), 0, "GetSizeSteps(nil) is 0")
+Runner.assertEq(AnimalVisuals.GetSizeSteps({ size = 1 }), 0, "GetSizeSteps(size=1) is 0")
+Runner.assertNear(AnimalVisuals.GetSizeSteps({ size = 1.5 ^ 3 }), 3, 1e-6, "GetSizeSteps infers steps from size")
+Runner.assertEq(AnimalVisuals.GetSizeSteps({ size = 1.5 ^ 3, sizeSteps = 3 }), 3, "GetSizeSteps uses sizeSteps")
+Runner.assertEq(AnimalVisuals.GetVisualSizeMultiplier({ size = 1 }, "held"), 1, "Normal held pet multiplier is 1")
+Runner.assertTrue(AnimalVisuals.GetVisualSizeMultiplier({ sizeSteps = 1 }, "held") > 1, "BIG held pet > 1x")
+Runner.assertTrue(
+	AnimalVisuals.GetVisualSizeMultiplier({ sizeSteps = 3 }, "held")
+		> AnimalVisuals.GetVisualSizeMultiplier({ sizeSteps = 1 }, "held"),
+	"HUGE held pet > BIG held pet"
+)
+Runner.assertTrue(
+	AnimalVisuals.GetVisualSizeMultiplier({ sizeSteps = 8 }, "plot")
+		> AnimalVisuals.GetVisualSizeMultiplier({ sizeSteps = 6 }, "plot"),
+	"COSMIC plot pet > TITANIC plot pet"
+)
+local AnimalScaleConfig = req(configFolder:WaitForChild("AnimalScaleConfig"))
+Runner.assertTrue(
+	AnimalScaleConfig.Get("Sarcosuchus") > AnimalScaleConfig.Get("Frog"),
+	"Sarcosuchus base species scale > Frog base species scale"
+)
 
 -- Stand rendering, PlotUpgradeGui, PriceBillboard, and ReleasePlot cleanup
 local function makeMockLabel(name: string)
@@ -1198,5 +1253,17 @@ Runner.assertEq(standPlot1._ownerNameLbl.Text, "", "ReleasePlot clears PlotOwner
 Runner.assertEq(standPlot1._plotIncomeLbl.Text, "$0/s", "ReleasePlot resets PlotOwnerBillboard PlotIncome to $0/s")
 Runner.assertEq(standPlot1._avatarImage.Image, "", "ReleasePlot clears PlotOwnerBillboard AvatarImage")
 standPDS.UnloadPlayer(boostPlotPlr)
+
+-- NextRollSizeSteps (from TITANIC code) guarantees >=6 steps on next egg roll and clears after consumption
+local titanicPlr: any = { UserId = 4567, Name = "TitanicTester", SetAttribute = function() end }
+local titanicData = PlayerDataService.LoadPlayer(titanicPlr)
+titanicData.NextRollSizeSteps = 6
+local tRoll = RollService.StartRoll(titanicPlr, 0.8)
+Runner.assertTrue(tRoll.ok, "TITANIC-queued egg roll succeeds")
+Runner.assertTrue((tRoll.pet.sizeSteps or 0) >= 6, "Rolled egg pet reaches at least 6 size steps (TITANIC)")
+Runner.assertTrue(typeof(tRoll.pet.sizeTitle) == "string" and tRoll.pet.sizeTitle ~= "", "Rolled egg pet receives size title")
+Runner.assertEq(titanicData.NextRollSizeSteps, 0, "NextRollSizeSteps is consumed after one roll")
+RollService.FinishRoll(titanicPlr, tRoll.rollId)
+PlayerDataService.UnloadPlayer(titanicPlr)
 
 print("ALL ROLL AND PLOT TESTS PASSED")

@@ -10,8 +10,12 @@ local StandsConfig = require(Config:WaitForChild("StandsConfig"))
 local PetsConfig = require(Config:WaitForChild("PetsConfig"))
 local RarityConfig = require(Config:WaitForChild("RarityConfig"))
 local MutationsConfig = require(Config:WaitForChild("MutationsConfig"))
+local animalScaleMod = if Config.FindFirstChild then Config:FindFirstChild("AnimalScaleConfig") else nil
+local AnimalScaleConfig: any = if animalScaleMod and animalScaleMod:IsA("ModuleScript") then require(animalScaleMod) else nil
 local Boosts = require(Shared:WaitForChild("Boosts"))
 local NumberFormat = require(Shared:WaitForChild("NumberFormat"))
+local animalVisualsMod = if Shared.FindFirstChild then Shared:FindFirstChild("AnimalVisuals") else nil
+local AnimalVisuals: any = if animalVisualsMod and animalVisualsMod:IsA("ModuleScript") then require(animalVisualsMod) else nil
 
 local PlotService = {}
 local playerData: any = nil
@@ -21,6 +25,10 @@ local lastDisplayedIncome: { [number]: number } = {} -- [plotIndex] = last rende
 
 local function applyMutationVisuals(model: Model, mutation: string, mutCfg: any)
 	if mutation == "None" then
+		return
+	end
+	if AnimalVisuals then
+		AnimalVisuals.ApplyMutation(model, mutation, mutCfg, { addHighlight = true })
 		return
 	end
 	local hl = Instance.new("Highlight")
@@ -56,25 +64,53 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 	local animalsFolder = if ReplicatedStorage.FindFirstChild then ReplicatedStorage:FindFirstChild("Animals") else nil
 	local template = if animalsFolder and typeof(modelName) == "string" then animalsFolder:FindFirstChild(modelName) else nil
 
+	local sizeMult: number
+	if AnimalVisuals and typeof(AnimalVisuals.GetVisualSizeMultiplier) == "function" then
+		sizeMult = AnimalVisuals.GetVisualSizeMultiplier(pet, "plot")
+	else
+		local speciesScale = if AnimalScaleConfig and typeof(AnimalScaleConfig.Get) == "function"
+			then AnimalScaleConfig.Get(modelName)
+			else 1
+		local rawMult = tonumber(pet and pet.size) or 1
+		if rawMult <= 1 then
+			local steps = tonumber(pet and pet.sizeSteps) or 0
+			if steps > 0 then
+				rawMult = 1.5 ^ steps
+			end
+		end
+		if speciesScale == 1 and rawMult <= 1 then
+			sizeMult = 1
+		else
+			local grown = 4.0 * speciesScale * rawMult
+			local capped = if grown <= 95 then grown else 95 * (1 + 0.3 * math.log(grown / 95))
+			sizeMult = capped / 4.0
+		end
+	end
 	local model: Model
 
 	if template and template:IsA("Model") then
 		model = template:Clone()
 		model.Name = "PetVisual"
-		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				desc.CanCollide = false
-				desc.CanQuery = false
-				desc.CanTouch = false
-			elseif desc:IsA("AnimationController") then
-				desc:Destroy()
+		if typeof((model :: any).SetAttribute) == "function" and typeof(modelName) == "string" then
+			model:SetAttribute("SpeciesModel", modelName)
+		end
+		if AnimalVisuals then
+			AnimalVisuals.PrepareRigForWorld(model)
+		else
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					desc.Anchored = true
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+				elseif desc:IsA("AnimationController") then
+					desc:Destroy()
+				end
 			end
 		end
 		local _, rawSize = model:GetBoundingBox()
 		local maxDim = math.max(rawSize.X, rawSize.Y, rawSize.Z)
-		local sizeScale = math.max(1, pet.size or 1)
-		local visualSize = 4.0 * (1 + math.min(math.log(sizeScale) / math.log(1.5), 6) * 0.28)
+		local visualSize = 4.0 * sizeMult
 		if maxDim > 0.05 then
 			model:ScaleTo(model:GetScale() * (visualSize / maxDim))
 		end
@@ -85,19 +121,23 @@ local function buildPetVisual(pad: BasePart, pet: any): Model
 		local delta = Vector3.new(pad.Position.X - boxCf.Position.X, targetBottomY - bottomY, pad.Position.Z - boxCf.Position.Z)
 		model:PivotTo(CFrame.new(curPivot.Position + delta) * (curPivot - curPivot.Position))
 		applyMutationVisuals(model, pet.mutation or "None", mutCfg)
+		if AnimalVisuals and typeof(AnimalVisuals.ApplyRarityVFX) == "function" then
+			AnimalVisuals.ApplyRarityVFX(model, rarCfg)
+		end
 	else
 		model = Instance.new("Model")
 		model.Name = "PetVisual"
 
+		local fallbackDim = 3.2 * sizeMult
 		local body = Instance.new("Part")
 		body.Name = "Body"
-		body.Size = Vector3.new(3.2, 3.2, 3.2)
+		body.Size = Vector3.new(fallbackDim, fallbackDim, fallbackDim)
 		body.Shape = Enum.PartType.Ball
 		body.Anchored = true
 		body.CanCollide = false
 		body.Material = if pet.mutation ~= "None" then Enum.Material.Neon else Enum.Material.SmoothPlastic
 		body.Color = if pet.mutation ~= "None" then mutCfg.Color elseif petCfg then petCfg.Color else rarCfg.Color
-		body.CFrame = pad.CFrame + Vector3.new(0, 2.2, 0)
+		body.CFrame = pad.CFrame + Vector3.new(0, 0.4 + fallbackDim * 0.5, 0)
 		body.Parent = model
 	end
 
