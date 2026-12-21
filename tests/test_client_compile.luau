@@ -553,6 +553,21 @@ ClientState.SetHotbarVisible(true)
 local mainSrc = fs.readFile(CLIENT_DIR .. "/ClientMain.client.luau")
 Runner.assertTrue(string.find(mainSrc, "PlotWanderController.Init()", 1, true) ~= nil, "ClientMain must initialize PlotWanderController")
 
+local AnimalAnimator = Runner.loadLuau("src/ReplicatedStorage/Shared/AnimalAnimator.luau", {
+	game = {
+		GetService = function(_, svc: string)
+			if svc == "RunService" then
+				return {
+					IsRunning = function()
+						return false
+					end,
+				}
+			end
+			return {}
+		end,
+	},
+})
+
 local motionCalls: { { model: any, mode: string, speed: number? } } = {}
 local mockKit = {
 	setMotion = function(model: any, mode: string, speed: number?)
@@ -567,8 +582,23 @@ local AnimalVisuals = Runner.loadLuau("src/ReplicatedStorage/Shared/AnimalVisual
 					FindFirstChild = function(_, name: string)
 						if name == "VoxelAnimalKit" then
 							return {
+								_mod = mockKit,
 								IsA = function(_, cls: string)
 									return cls == "ModuleScript"
+								end,
+							}
+						elseif name == "Shared" then
+							return {
+								FindFirstChild = function(_, child: string)
+									if child == "AnimalAnimator" then
+										return {
+											_mod = AnimalAnimator,
+											IsA = function(_, cls: string)
+												return cls == "ModuleScript"
+											end,
+										}
+									end
+									return nil
 								end,
 							}
 						end
@@ -579,7 +609,10 @@ local AnimalVisuals = Runner.loadLuau("src/ReplicatedStorage/Shared/AnimalVisual
 			return {}
 		end,
 	},
-	require = function(_target: any)
+	require = function(target: any)
+		if typeof(target) == "table" and target._mod ~= nil then
+			return target._mod
+		end
 		return mockKit
 	end,
 })
@@ -589,6 +622,71 @@ AnimalVisuals.SetMotion(dummyModel, "walk", 5.5)
 Runner.assertEq(#motionCalls, 1, "AnimalVisuals.SetMotion forwards to kit.setMotion")
 Runner.assertEq(motionCalls[1].mode, "walk", "SetMotion passes walk mode")
 Runner.assertNear(motionCalls[1].speed :: number, 5.5, 1e-4, "SetMotion passes walk speed")
+
+-- ResolveMoveKind covers standard, Mesh_*, prefixed biome variants, JointPart flyers/walkers, and all PetsConfig models
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Owl", nil), "Fly", "Owl resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Snail", nil), "Slither", "Snail resolves to Slither")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Shark", nil), "Swim", "Shark resolves to Swim")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Mesh_Kraken", nil), "Drift", "Mesh_Kraken resolves to Drift")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("DemonDragon", nil), "Fly", "DemonDragon suffix resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("DemonWyvern", nil), "Fly", "DemonWyvern suffix resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("ReactorPterodactyl", nil), "Fly", "ReactorPterodactyl suffix resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("CometDragonfly", nil), "Fly", "CometDragonfly suffix resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("AngelGaruda", nil), "Fly", "AngelGaruda suffix resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("BansheeBird", nil), "Fly", "BansheeBird resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("SoulQuetzal", nil), "Fly", "SoulQuetzal resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("VoidPlesiosaur", nil), "Swim", "VoidPlesiosaur suffix resolves to Swim")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("GalaxyMosasaurus", nil), "Swim", "GalaxyMosasaurus suffix resolves to Swim")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Mesh_ToxicHydra", nil), "Slither", "Mesh_ToxicHydra suffix resolves to Slither")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Forest Dragon", nil), "Fly", "Forest Dragon resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Eagle", nil), "Fly", "Eagle resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("GrimReaper", nil), "Fly", "GrimReaper resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Demon", nil), "Fly", "Demon resolves to Fly")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Yeti", nil), "Walk", "Yeti resolves to Walk")
+Runner.assertEq(AnimalVisuals.ResolveMoveKind("Bunny", "Fly"), "Fly", "Explicit Move attribute overrides species kind")
+
+-- Verify every ModelName in PetsConfig resolves to one of the 5 valid move kinds
+local cfgCache: { [string]: any } = {}
+local cfgParent: { [string]: any } = {}
+for _, cfgName in ipairs({ "GameConfig", "RarityConfig", "AreasConfig", "PetsConfig" }) do
+	cfgParent[cfgName] = { Name = cfgName, _path = "src/ReplicatedStorage/Config/" .. cfgName .. ".luau" }
+end
+local function requireCfg(target: any)
+	if typeof(target) == "table" and target._path then
+		if cfgCache[target.Name] == nil then
+			cfgCache[target.Name] = Runner.loadLuau(target._path, {
+				script = { Name = target.Name, Parent = cfgParent },
+				require = requireCfg,
+			})
+		end
+		return cfgCache[target.Name]
+	end
+	error("Unexpected config require: " .. tostring(target))
+end
+local PetsConfig = requireCfg(cfgParent.PetsConfig)
+local validKinds: { [string]: boolean } = { Walk = true, Fly = true, Swim = true, Slither = true, Drift = true }
+local petsChecked = 0
+for _, pet in pairs(PetsConfig.List) do
+	local resolved = AnimalVisuals.ResolveMoveKind(pet.ModelName, nil)
+	Runner.assertTrue(validKinds[resolved] == true, "PetsConfig ModelName resolves to valid MoveKind: " .. tostring(pet.ModelName) .. " -> " .. tostring(resolved))
+	petsChecked += 1
+end
+Runner.assertTrue(petsChecked >= 163, "Checked at least 163 PetsConfig entries, got " .. tostring(petsChecked))
+
+-- PrepareRigForWorld leaves welded JointPart limbs unanchored & massless while anchoring Root
+local jpRoot = { Name = "Root", Anchored = true, CanCollide = true, CanQuery = true, CanTouch = true, Massless = false, IsA = function(_, c) return c == "BasePart" end }
+local jpWing = { Name = "JointPart", Anchored = true, CanCollide = true, CanQuery = true, CanTouch = true, Massless = false, IsA = function(_, c) return c == "BasePart" end }
+local jpWeld = { Name = "Weld", Part0 = jpRoot, Part1 = jpWing, IsA = function(_, c) return c == "Weld" end }
+local jpModel = {
+	PrimaryPart = jpRoot,
+	GetDescendants = function() return { jpRoot, jpWing, jpWeld } end,
+	FindFirstChild = function(_, n) return if n == "Root" then jpRoot else nil end,
+}
+AnimalVisuals.PrepareRigForWorld(jpModel :: any)
+Runner.assertEq(jpRoot.Anchored, true, "JointPart rig Root stays Anchored")
+Runner.assertEq(jpWing.Anchored, false, "JointPart rig welded limb stays unanchored for Weld.C0 animation")
+Runner.assertEq(jpWing.Massless, true, "JointPart rig welded limb is Massless")
+Runner.assertEq(jpWing.CanCollide, false, "JointPart rig welded limb is non-collidable")
 
 local PlotWanderController = Runner.loadLuau(CLIENT_DIR .. "/PlotWanderController.luau", {
 	game = {
@@ -761,5 +859,8 @@ Runner.assertTrue(string.find(clashUiSrc, "SetComboStreak", 1, true) ~= nil, "Gu
 Runner.assertTrue(string.find(clashUiSrc, "AddSunrays", 1, true) ~= nil, "GuardianClashUI must use UIStyle.AddSunrays")
 Runner.assertTrue(string.find(clashUiSrc, "AddStuds", 1, true) ~= nil, "GuardianClashUI must use UIStyle.AddStuds")
 Runner.assertTrue(string.find(clashUiSrc, "GlossButton", 1, true) ~= nil, "GuardianClashUI must use UIStyle.GlossButton")
+Runner.assertTrue(string.find(clashUiSrc, "ShowPetUnlockBanner", 1, true) ~= nil, "GuardianClashUI must expose ShowPetUnlockBanner")
+Runner.assertTrue(string.find(clashUiSrc, "SurfBuddyRewardCard", 1, true) == nil, "GuardianClashUI must not render legacy SurfBuddyRewardCard prompt")
+Runner.assertTrue(string.find(clashUiSrc, "BuffPillsRow", 1, true) == nil, "GuardianClashUI must not render legacy 3-buff pills row")
 
 print("ALL CLIENT COMPILE & STATE TESTS PASSED")
