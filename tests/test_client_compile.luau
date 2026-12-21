@@ -688,6 +688,263 @@ Runner.assertEq(jpWing.Anchored, false, "JointPart rig welded limb stays unancho
 Runner.assertEq(jpWing.Massless, true, "JointPart rig welded limb is Massless")
 Runner.assertEq(jpWing.CanCollide, false, "JointPart rig welded limb is non-collidable")
 
+-- AttachModel + SetMotion routing for Bone rig, JointPart/Weld rig, and Motor6D fallback
+local SurfMath = Runner.loadLuau("src/ReplicatedStorage/Shared/SurfMath.luau")
+local boneNewCalls: { { model: any, kind: string? } } = {}
+local bonePlayCalls: { { state: string, fade: number? } } = {}
+local boneHandleRef: any = nil
+local boneDestroyed = false
+local mockBoneAnim = {
+	Kinds = AnimalAnimator.Kinds,
+	MaxDistance = 250,
+	new = function(m: any, k: string?)
+		table.insert(boneNewCalls, { model = m, kind = k })
+		local h = { speed = 1 }
+		function h:play(st: string, fade: number?)
+			table.insert(bonePlayCalls, { state = st, fade = fade })
+		end
+		function h:destroy()
+			boneDestroyed = true
+		end
+		boneHandleRef = h
+		return h
+	end,
+}
+local unifiedMotionCalls: { { model: any, mode: string, speed: number? } } = {}
+local mockUnifiedKit = {
+	setMotion = function(model: any, mode: string, speed: number?)
+		table.insert(unifiedMotionCalls, { model = model, mode = mode, speed = speed })
+	end,
+}
+local renderSteppedCb: ((number) -> ())? = nil
+local function makeTestVec3(x: number, y: number, z: number): any
+	local v = { X = x, Y = y, Z = z, Magnitude = math.sqrt(x * x + y * y + z * z) }
+	return setmetatable(v, {
+		__sub = function(a: any, b: any)
+			return makeTestVec3(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
+		end,
+	})
+end
+local function makeTestCF(pos: any, rot: any?): any
+	local cf = { Position = pos, Rot = rot }
+	function cf:PointToObjectSpace(pt: any)
+		return makeTestVec3(pt.X - self.Position.X, pt.Y - self.Position.Y, pt.Z - self.Position.Z)
+	end
+	return setmetatable(cf, {
+		__mul = function(a: any, b: any)
+			return makeTestCF(a.Position, b.Rot or b)
+		end,
+	})
+end
+local testCFrame = {
+	new = function(x: any?, y: number?, z: number?)
+		if typeof(x) == "table" and x.X ~= nil then
+			return makeTestCF(makeTestVec3(x.X, x.Y, x.Z))
+		end
+		return makeTestCF(makeTestVec3(x or 0, y or 0, z or 0))
+	end,
+	fromAxisAngle = function(axis: any, angle: number)
+		return makeTestCF(makeTestVec3(0, 0, 0), { axis = axis, angle = angle })
+	end,
+}
+local workspaceMock = {
+	CurrentCamera = {
+		CFrame = makeTestCF(makeTestVec3(0, 0, 0)),
+	},
+}
+local AnimalVisualsUnified = Runner.loadLuau("src/ReplicatedStorage/Shared/AnimalVisuals.luau", {
+	CFrame = testCFrame,
+	Vector3 = { new = makeTestVec3 },
+	game = {
+		GetService = function(_, svc: string)
+			if svc == "ReplicatedStorage" then
+				return {
+					FindFirstChild = function(_, name: string)
+						if name == "VoxelAnimalKit" then
+							return {
+								_mod = mockUnifiedKit,
+								IsA = function(_, cls: string)
+									return cls == "ModuleScript"
+								end,
+							}
+						elseif name == "Shared" then
+							return {
+								FindFirstChild = function(_, child: string)
+									if child == "AnimalAnimator" then
+										return {
+											_mod = mockBoneAnim,
+											IsA = function(_, cls: string)
+												return cls == "ModuleScript"
+											end,
+										}
+									elseif child == "SurfMath" then
+										return {
+											_mod = SurfMath,
+											IsA = function(_, cls: string)
+												return cls == "ModuleScript"
+											end,
+										}
+									end
+									return nil
+								end,
+							}
+						end
+						return nil
+					end,
+				}
+			elseif svc == "RunService" then
+				return {
+					RenderStepped = {
+						Connect = function(_, fn: (number) -> ())
+							renderSteppedCb = fn
+							return { Disconnect = function() renderSteppedCb = nil end }
+						end,
+					},
+				}
+			elseif svc == "Workspace" then
+				return workspaceMock
+			end
+			return {}
+		end,
+	},
+	require = function(target: any)
+		if typeof(target) == "table" and target._mod ~= nil then
+			return target._mod
+		end
+		error("Unexpected require: " .. tostring(target))
+	end,
+})
+
+-- 1) Bone rig: idempotent AttachModel, SpeciesModel kind resolution, SetMotion walk/idle, AncestryChanged cleanup
+local boneAncestryCb: (() -> ())? = nil
+local fakeBone = { IsA = function(_, c: string) return c == "Bone" end }
+local bonePetModel = {
+	Name = "PetVisual",
+	Parent = workspaceMock,
+	IsA = function(_, c: string) return c == "Model" end,
+	GetAttribute = function(_, k: string) return if k == "SpeciesModel" then "Owl" else nil end,
+	FindFirstChildWhichIsA = function(_, c: string) return if c == "Bone" then fakeBone else nil end,
+	AncestryChanged = {
+		Connect = function(_, fn: () -> ())
+			boneAncestryCb = fn
+			return { Disconnect = function() end }
+		end,
+	},
+}
+AnimalVisualsUnified.AttachModel(bonePetModel :: any)
+AnimalVisualsUnified.AttachModel(bonePetModel :: any) -- idempotent
+Runner.assertEq(#boneNewCalls, 1, "AttachModel attaches Bone AnimalAnimator once (idempotent)")
+Runner.assertEq(boneNewCalls[1].kind, "Fly", "AttachModel passes resolved SpeciesModel kind to AnimalAnimator")
+Runner.assertEq(bonePlayCalls[1].state, "Idle", "AttachModel starts Bone rig in Idle")
+
+AnimalVisualsUnified.SetMotion(bonePetModel :: any, "walk", 6.0)
+Runner.assertEq(bonePlayCalls[#bonePlayCalls].state, "Move", "SetMotion(walk) plays Move on Bone AnimalAnimator")
+Runner.assertEq(#unifiedMotionCalls, 0, "SetMotion on Bone rig does not forward to VoxelAnimalKit.setMotion")
+Runner.assertNear(boneHandleRef.speed, 1.2, 1e-4, "SetMotion(walk, 6.0) scales Bone AnimalAnimator speed")
+
+AnimalVisualsUnified.SetMotion(bonePetModel :: any, "idle", 0)
+Runner.assertEq(bonePlayCalls[#bonePlayCalls].state, "Idle", "SetMotion(idle) plays Idle on Bone AnimalAnimator")
+Runner.assertNear(boneHandleRef.speed, 1.0, 1e-4, "SetMotion(idle) resets Bone AnimalAnimator speed to 1.0")
+
+bonePetModel.Parent = nil
+if boneAncestryCb then
+	boneAncestryCb()
+end
+Runner.assertEq(boneDestroyed, true, "Bone AnimalAnimator destroys on AncestryChanged when unparented")
+
+-- 2) JointPart/Weld rig: AttachModel registers lateral welds, SetMotion updates without calling VoxelAnimalKit.setMotion, RenderStepped animates & cleans up
+local weldAncestryCb: (() -> ())? = nil
+local weldRootPart = {
+	Name = "Root",
+	Parent = nil :: any,
+	CFrame = makeTestCF(makeTestVec3(0, 0, 0)),
+	Position = makeTestVec3(0, 0, 0),
+	IsA = function(_, c: string) return c == "BasePart" end,
+}
+local leftWingPart = {
+	Name = "JointPart",
+	Position = makeTestVec3(-2, 0.5, 0),
+	IsA = function(_, c: string) return c == "BasePart" end,
+}
+local headCenterPart = {
+	Name = "JointPart",
+	Position = makeTestVec3(0, 1.5, -1),
+	IsA = function(_, c: string) return c == "BasePart" end,
+}
+local baseWingC0 = makeTestCF(makeTestVec3(-1, 0.5, 0))
+local baseHeadC0 = makeTestCF(makeTestVec3(0, 1.5, -1))
+local leftWingWeld = {
+	Name = "WingWeld",
+	Parent = weldRootPart,
+	Part0 = weldRootPart,
+	Part1 = leftWingPart,
+	C0 = baseWingC0,
+	IsA = function(_, c: string) return c == "Weld" end,
+}
+local headWeld = {
+	Name = "HeadWeld",
+	Parent = weldRootPart,
+	Part0 = weldRootPart,
+	Part1 = headCenterPart,
+	C0 = baseHeadC0,
+	IsA = function(_, c: string) return c == "Weld" end,
+}
+local weldPetModel = {
+	Name = "PetVisual",
+	Parent = workspaceMock,
+	PrimaryPart = weldRootPart,
+	IsA = function(_, c: string) return c == "Model" end,
+	GetAttribute = function(_, k: string) return if k == "SpeciesModel" then "Forest Dragon" else nil end,
+	FindFirstChildWhichIsA = function(_, c: string)
+		if c == "Weld" then
+			return leftWingWeld
+		end
+		return nil
+	end,
+	FindFirstChild = function(_, n: string) return if n == "Root" then weldRootPart else nil end,
+	GetDescendants = function() return { weldRootPart, leftWingPart, headCenterPart, leftWingWeld, headWeld } end,
+	GetBoundingBox = function() return makeTestCF(makeTestVec3(0, 0, 0)), makeTestVec3(6, 4, 6) end,
+	AncestryChanged = {
+		Connect = function(_, fn: () -> ())
+			weldAncestryCb = fn
+			return { Disconnect = function() end }
+		end,
+	},
+}
+weldRootPart.Parent = weldPetModel
+
+AnimalVisualsUnified.AttachModel(weldPetModel :: any)
+AnimalVisualsUnified.AttachModel(weldPetModel :: any) -- idempotent
+AnimalVisualsUnified.SetMotion(weldPetModel :: any, "walk", 5.0)
+Runner.assertEq(#unifiedMotionCalls, 0, "SetMotion on JointPart/Weld rig does not call VoxelAnimalKit.setMotion")
+
+Runner.assertTrue(renderSteppedCb ~= nil, "AttachModel starts shared RenderStepped loop for JointPart/Weld rigs")
+if renderSteppedCb then
+	renderSteppedCb(0.05)
+	Runner.assertTrue(leftWingWeld.C0 ~= baseWingC0, "RenderStepped animates lateral JointPart Weld.C0")
+	Runner.assertEq(headWeld.C0, baseHeadC0, "RenderStepped leaves centerline head Weld.C0 untouched")
+
+	-- Distance culling (> 250 studs skips Weld.C0 update)
+	local prevWingC0 = leftWingWeld.C0
+	workspaceMock.CurrentCamera.CFrame = makeTestCF(makeTestVec3(0, 0, 300))
+	renderSteppedCb(0.05)
+	Runner.assertEq(leftWingWeld.C0, prevWingC0, "RenderStepped culls JointPart/Weld rig beyond 250 studs")
+	workspaceMock.CurrentCamera.CFrame = makeTestCF(makeTestVec3(0, 0, 0))
+end
+
+weldPetModel.Parent = nil
+if weldAncestryCb then
+	weldAncestryCb()
+end
+Runner.assertEq(leftWingWeld.C0, baseWingC0, "JointPart/Weld rig restores baseC0 on AncestryChanged cleanup")
+
+-- 3) Motor6D / unregistered model still forwards SetMotion to VoxelAnimalKit.setMotion
+local motorFallbackModel = { Name = "PetVisual" }
+AnimalVisualsUnified.SetMotion(motorFallbackModel :: any, "walk", 4.5)
+Runner.assertEq(#unifiedMotionCalls, 1, "Unregistered/Motor6D model forwards SetMotion to VoxelAnimalKit.setMotion")
+Runner.assertEq(unifiedMotionCalls[1].mode, "walk", "Fallback SetMotion passes walk mode")
+Runner.assertNear(unifiedMotionCalls[1].speed :: number, 4.5, 1e-4, "Fallback SetMotion passes walk speed")
+
 local PlotWanderController = Runner.loadLuau(CLIENT_DIR .. "/PlotWanderController.luau", {
 	game = {
 		GetService = function(_, svc: string)

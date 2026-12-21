@@ -322,7 +322,367 @@ function AnimalVisuals.PlayClip(model: Model, clipName: string, opts: { looped: 
 	end
 end
 
+type JointWeldRecord = {
+	weld: Weld,
+	baseC0: CFrame,
+	axis: Vector3,
+	amp: number,
+	freq: number,
+	phaseOffset: number,
+	isWing: boolean,
+}
+
+type WeldRigEntry = {
+	model: Model,
+	rootPart: BasePart,
+	welds: { JointWeldRecord },
+	isFlyer: boolean,
+	mode: string,
+	speed: number,
+	phase: number,
+	ancConn: RBXScriptConnection?,
+}
+
+local cachedSurfMath: any = false
+local boneAnimators: { [Model]: any } = {}
+local weldAnimators: { [Model]: WeldRigEntry } = {}
+local trackedModels: { [Model]: boolean } = {}
+local weldStepConn: RBXScriptConnection? = nil
+
+local function getSurfMath(): any
+	if cachedSurfMath ~= false then
+		return cachedSurfMath
+	end
+	if typeof((ReplicatedStorage :: any).FindFirstChild) ~= "function" then
+		cachedSurfMath = nil
+		return nil
+	end
+	local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+	local mod = if sharedFolder and typeof((sharedFolder :: any).FindFirstChild) == "function"
+		then sharedFolder:FindFirstChild("SurfMath")
+		else nil
+	if mod and mod:IsA("ModuleScript") then
+		local ok, res = pcall(require, mod)
+		if ok and typeof(res) == "table" then
+			cachedSurfMath = res
+			return res
+		end
+	end
+	cachedSurfMath = nil
+	return nil
+end
+
+local function isLateralLimb(relPos: Vector3, bboxSize: Vector3): boolean
+	local surfMath = getSurfMath()
+	if surfMath and typeof(surfMath.IsLateralLimbJoint) == "function" then
+		return surfMath.IsLateralLimbJoint(relPos, bboxSize)
+	end
+	local minLateralX = math.max(0.15, bboxSize.X * 0.12)
+	if math.abs(relPos.X) <= minLateralX then
+		return false
+	end
+	if relPos.Y > bboxSize.Y * 0.34 then
+		return false
+	end
+	return true
+end
+
+local function cleanupWeldRig(model: Model)
+	local entry = weldAnimators[model]
+	if not entry then
+		return
+	end
+	weldAnimators[model] = nil
+	trackedModels[model] = nil
+	if entry.ancConn then
+		entry.ancConn:Disconnect()
+		entry.ancConn = nil
+	end
+	for _, jw in ipairs(entry.welds) do
+		if jw.weld.Parent then
+			jw.weld.C0 = jw.baseC0
+		end
+	end
+end
+
+local function ensureWeldSteppedLoop()
+	if weldStepConn ~= nil then
+		return
+	end
+	local okRS, RunService = pcall(function()
+		return game:GetService("RunService")
+	end)
+	local renderStepped = if okRS and RunService then (RunService :: any).RenderStepped else nil
+	if
+		not renderStepped
+		or (
+			typeof(renderStepped) ~= "RBXScriptSignal"
+			and (typeof(renderStepped) ~= "table" or typeof(renderStepped.Connect) ~= "function")
+		)
+	then
+		return
+	end
+	local Workspace = game:GetService("Workspace")
+	weldStepConn = renderStepped:Connect(function(rawDt: number)
+		local dt = math.min(rawDt, 0.1)
+		local cam = Workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local boneAnim = getBoneAnimator()
+		local maxDist = if boneAnim and typeof(boneAnim.MaxDistance) == "number" then boneAnim.MaxDistance else 250
+
+		for model, entry in pairs(weldAnimators) do
+			if not model.Parent or not entry.rootPart.Parent then
+				cleanupWeldRig(model)
+				continue
+			end
+			if camPos and (entry.rootPart.Position - camPos).Magnitude > maxDist then
+				continue
+			end
+			local isMoving = entry.mode == "walk" or entry.mode == "move"
+			local ampScale: number
+			local freqScale: number
+			if entry.isFlyer then
+				ampScale = if isMoving then 1.0 else 0.65
+				freqScale = if isMoving then 1.15 else 0.8
+			else
+				ampScale = if isMoving then 1.0 else 0.14
+				freqScale = if isMoving then math.clamp(entry.speed / 5.0, 0.8, 1.5) else 0.45
+			end
+			entry.phase += dt * freqScale
+			for _, jw in ipairs(entry.welds) do
+				if jw.weld.Parent then
+					local angle = math.sin(entry.phase * jw.freq + jw.phaseOffset) * jw.amp * ampScale
+					jw.weld.C0 = jw.baseC0 * CFrame.fromAxisAngle(jw.axis, angle)
+				end
+			end
+		end
+	end)
+end
+
+local function collectJointWelds(model: Model, rootPart: BasePart, isFlyer: boolean): { JointWeldRecord }
+	local list: { JointWeldRecord } = {}
+	if typeof((model :: any).GetDescendants) ~= "function" then
+		return list
+	end
+	local rootCF = rootPart.CFrame
+	local _, bboxSize = model:GetBoundingBox()
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("Weld") and d.Part0 ~= nil and d.Part1 ~= nil and d.Part1.Name == "JointPart" then
+			local rel = rootCF:PointToObjectSpace(d.Part1.Position)
+			if isLateralLimb(rel, bboxSize) then
+				local isLeft = rel.X < 0
+				local isWing = isFlyer and rel.Y > 0.05
+				table.insert(list, {
+					weld = d,
+					baseC0 = d.C0,
+					axis = if isWing then Vector3.new(0, 0, 1) else Vector3.new(1, 0, 0),
+					amp = if isWing then math.rad(34) elseif isFlyer then math.rad(16) else math.rad(24),
+					freq = if isWing then 8.5 elseif isFlyer then 4.5 else 5.5,
+					phaseOffset = if isLeft then 0 else math.pi,
+					isWing = isWing,
+				})
+			end
+		end
+	end
+	return list
+end
+
+local function attachMotor6DRig(model: Model)
+	if trackedModels[model] then
+		return
+	end
+	local kit = AnimalVisuals.GetKit()
+	if
+		not kit
+		or typeof(kit.Animator) ~= "table"
+		or typeof(kit.Animator.attach) ~= "function"
+		or typeof(kit.Animator.get) ~= "function"
+	then
+		return
+	end
+	trackedModels[model] = true
+
+	local Workspace = game:GetService("Workspace")
+	local descConn: RBXScriptConnection? = nil
+	local ancConn: RBXScriptConnection? = nil
+
+	local function disconnectWaiters()
+		if descConn then
+			descConn:Disconnect()
+			descConn = nil
+		end
+	end
+
+	local function tryAttach()
+		if not model.Parent then
+			disconnectWaiters()
+			if ancConn then
+				ancConn:Disconnect()
+				ancConn = nil
+			end
+			trackedModels[model] = nil
+			return
+		end
+		if not model.PrimaryPart and typeof((model :: any).FindFirstChild) == "function" then
+			local r = model:FindFirstChild("Root")
+			if r and r:IsA("BasePart") then
+				model.PrimaryPart = r
+			end
+		end
+		if model:IsDescendantOf(Workspace) and model.PrimaryPart and kit.Animator.get(model) == nil then
+			pcall(kit.Animator.attach, model)
+			if kit.Animator.get(model) ~= nil then
+				disconnectWaiters()
+			end
+		end
+	end
+
+	tryAttach()
+	if kit.Animator.get(model) == nil then
+		if (model :: any).DescendantAdded ~= nil then
+			descConn = model.DescendantAdded:Connect(function(d)
+				if d:IsA("Motor6D") or d:IsA("BasePart") then
+					task.defer(tryAttach)
+				end
+			end)
+		end
+		if (model :: any).AncestryChanged ~= nil then
+			ancConn = model.AncestryChanged:Connect(function()
+				if model.Parent == nil then
+					tryAttach()
+				elseif model:IsDescendantOf(Workspace) then
+					task.defer(tryAttach)
+				end
+			end)
+		end
+		task.delay(0.5, tryAttach)
+		task.delay(2.0, function()
+			tryAttach()
+			disconnectWaiters()
+		end)
+	end
+end
+
+function AnimalVisuals.AttachModel(model: Model)
+	if not model or typeof((model :: any).IsA) ~= "function" or not model:IsA("Model") then
+		return
+	end
+	if boneAnimators[model] or weldAnimators[model] then
+		return
+	end
+
+	local speciesName: string = model.Name
+	local explicitMoveAttr: any = nil
+	if typeof((model :: any).GetAttribute) == "function" then
+		local attrSpecies = model:GetAttribute("SpeciesModel")
+		if typeof(attrSpecies) == "string" and attrSpecies ~= "" then
+			speciesName = attrSpecies
+		end
+		explicitMoveAttr = model:GetAttribute("Move")
+	end
+	local moveKind = AnimalVisuals.ResolveMoveKind(speciesName, explicitMoveAttr)
+
+	if typeof((model :: any).FindFirstChildWhichIsA) == "function" and model:FindFirstChildWhichIsA("Bone", true) ~= nil then
+		local boneAnim = getBoneAnimator()
+		if boneAnim and typeof(boneAnim.new) == "function" then
+			local ok, handle = pcall(boneAnim.new, model, moveKind)
+			if ok and handle then
+				boneAnimators[model] = handle
+				trackedModels[model] = true
+				if typeof(handle.play) == "function" then
+					pcall(handle.play, handle, "Idle", 0)
+				end
+				if (model :: any).AncestryChanged ~= nil then
+					local ancConn: RBXScriptConnection? = nil
+					ancConn = model.AncestryChanged:Connect(function()
+						if not model.Parent then
+							boneAnimators[model] = nil
+							trackedModels[model] = nil
+							if ancConn then
+								ancConn:Disconnect()
+								ancConn = nil
+							end
+							if typeof(handle.destroy) == "function" then
+								pcall(handle.destroy, handle)
+							end
+						end
+					end)
+				end
+			end
+		end
+		return
+	end
+
+	if typeof((model :: any).FindFirstChildWhichIsA) == "function" and model:FindFirstChildWhichIsA("Motor6D", true) ~= nil then
+		attachMotor6DRig(model)
+		return
+	end
+
+	local rootPart: BasePart? = if model.PrimaryPart and model.PrimaryPart:IsA("BasePart")
+		then model.PrimaryPart
+		else nil
+	if not rootPart and typeof((model :: any).FindFirstChild) == "function" then
+		local r = model:FindFirstChild("Root")
+		if r and r:IsA("BasePart") then
+			rootPart = r
+			model.PrimaryPart = r
+		end
+	end
+	if rootPart and typeof((model :: any).FindFirstChildWhichIsA) == "function" and model:FindFirstChildWhichIsA("Weld", true) ~= nil then
+		local isFlyer = moveKind == "Fly"
+		local welds = collectJointWelds(model, rootPart, isFlyer)
+		if #welds > 0 then
+			local entry: WeldRigEntry = {
+				model = model,
+				rootPart = rootPart,
+				welds = welds,
+				isFlyer = isFlyer,
+				mode = "idle",
+				speed = 5.0,
+				phase = math.random() * math.pi * 2,
+				ancConn = nil,
+			}
+			weldAnimators[model] = entry
+			trackedModels[model] = true
+			if (model :: any).AncestryChanged ~= nil then
+				entry.ancConn = model.AncestryChanged:Connect(function()
+					if not model.Parent then
+						cleanupWeldRig(model)
+					end
+				end)
+			end
+			ensureWeldSteppedLoop()
+			return
+		end
+	end
+
+	attachMotor6DRig(model)
+end
+
 function AnimalVisuals.SetMotion(model: Model, mode: string, speed: number?)
+	local boneHandle = boneAnimators[model]
+	if boneHandle then
+		local isMoving = mode == "walk" or mode == "move"
+		if typeof(boneHandle.play) == "function" then
+			pcall(boneHandle.play, boneHandle, if isMoving then "Move" else "Idle")
+		end
+		if isMoving and typeof(speed) == "number" and speed > 0 then
+			boneHandle.speed = math.clamp(speed / 5.0, 0.75, 1.6)
+		else
+			boneHandle.speed = 1.0
+		end
+		return
+	end
+
+	local weldEntry = weldAnimators[model]
+	if weldEntry then
+		weldEntry.mode = mode
+		if typeof(speed) == "number" then
+			weldEntry.speed = speed
+		end
+		return
+	end
+
 	local kit = AnimalVisuals.GetKit()
 	if kit and typeof(kit.setMotion) == "function" then
 		pcall(kit.setMotion, model, mode, speed)
@@ -338,97 +698,16 @@ end
 
 function AnimalVisuals.StartAnimating()
 	local kit = AnimalVisuals.GetKit()
-	if not kit or typeof(kit.startAnimating) ~= "function" then
-		return
+	if kit and typeof(kit.startAnimating) == "function" then
+		pcall(kit.startAnimating)
 	end
-	pcall(kit.startAnimating)
 
-	if typeof(kit.Animator) ~= "table" or typeof(kit.Animator.attach) ~= "function" or typeof(kit.Animator.get) ~= "function" then
-		return
-	end
 	local CollectionService = game:GetService("CollectionService")
-	local Workspace = game:GetService("Workspace")
-	local tag = kit.Tag or "VoxelAnimal"
-	local tracked: { [Model]: boolean } = {}
+	local tag = if kit and typeof(kit.Tag) == "string" then kit.Tag else "VoxelAnimal"
 
 	local function ensureAttached(inst: Instance)
-		if not inst:IsA("Model") or tracked[inst] then
-			return
-		end
-		tracked[inst] = true
-
-		if inst:FindFirstChildWhichIsA("Bone", true) ~= nil then
-			local boneAnim = getBoneAnimator()
-			if boneAnim and typeof(boneAnim.new) == "function" then
-				local ok, handle = pcall(boneAnim.new, inst)
-				if ok and handle and typeof(handle.play) == "function" then
-					pcall(handle.play, handle, "Idle", 0)
-					inst.AncestryChanged:Connect(function()
-						if not inst.Parent then
-							tracked[inst] = nil
-							if typeof(handle.destroy) == "function" then
-								pcall(handle.destroy, handle)
-							end
-						end
-					end)
-				end
-			end
-			return
-		end
-
-		local descConn: RBXScriptConnection? = nil
-		local ancConn: RBXScriptConnection? = nil
-
-		local function disconnectWaiters()
-			if descConn then
-				descConn:Disconnect()
-				descConn = nil
-			end
-		end
-
-		local function tryAttach()
-			if not inst.Parent then
-				disconnectWaiters()
-				if ancConn then
-					ancConn:Disconnect()
-					ancConn = nil
-				end
-				tracked[inst] = nil
-				return
-			end
-			if not inst.PrimaryPart then
-				local r = inst:FindFirstChild("Root")
-				if r and r:IsA("BasePart") then
-					inst.PrimaryPart = r
-				end
-			end
-			if inst:IsDescendantOf(Workspace) and inst.PrimaryPart and kit.Animator.get(inst) == nil then
-				pcall(kit.Animator.attach, inst)
-				if kit.Animator.get(inst) ~= nil then
-					disconnectWaiters()
-				end
-			end
-		end
-
-		tryAttach()
-		if kit.Animator.get(inst) == nil then
-			descConn = inst.DescendantAdded:Connect(function(d)
-				if d:IsA("Motor6D") or d:IsA("BasePart") then
-					task.defer(tryAttach)
-				end
-			end)
-			ancConn = inst.AncestryChanged:Connect(function()
-				if inst.Parent == nil then
-					tryAttach()
-				elseif inst:IsDescendantOf(Workspace) then
-					task.defer(tryAttach)
-				end
-			end)
-			task.delay(0.5, tryAttach)
-			task.delay(2.0, function()
-				tryAttach()
-				disconnectWaiters()
-			end)
+		if inst:IsA("Model") then
+			AnimalVisuals.AttachModel(inst)
 		end
 	end
 
