@@ -346,7 +346,7 @@ type WeldRigEntry = {
 local cachedSurfMath: any = false
 local boneAnimators: { [Model]: any } = {}
 local weldAnimators: { [Model]: WeldRigEntry } = {}
-local trackedModels: { [Model]: boolean } = {}
+local trackedModels: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local weldStepConn: RBXScriptConnection? = nil
 
 local function getSurfMath(): any
@@ -459,15 +459,17 @@ local function ensureWeldSteppedLoop()
 	end)
 end
 
-local function collectJointWelds(model: Model, rootPart: BasePart, isFlyer: boolean): { JointWeldRecord }
+local function collectJointWelds(model: Model, rootPart: BasePart, isFlyer: boolean): ({ JointWeldRecord }, boolean)
 	local list: { JointWeldRecord } = {}
+	local hasJointPartWeld = false
 	if typeof((model :: any).GetDescendants) ~= "function" then
-		return list
+		return list, false
 	end
 	local rootCF = rootPart.CFrame
 	local _, bboxSize = model:GetBoundingBox()
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("Weld") and d.Part0 ~= nil and d.Part1 ~= nil and d.Part1.Name == "JointPart" then
+			hasJointPartWeld = true
 			local rel = rootCF:PointToObjectSpace(d.Part1.Position)
 			if isLateralLimb(rel, bboxSize) then
 				local isLeft = rel.X < 0
@@ -484,7 +486,7 @@ local function collectJointWelds(model: Model, rootPart: BasePart, isFlyer: bool
 			end
 		end
 	end
-	return list
+	return list, hasJointPartWeld
 end
 
 local function attachMotor6DRig(model: Model)
@@ -630,7 +632,7 @@ function AnimalVisuals.AttachModel(model: Model)
 	end
 	if rootPart and typeof((model :: any).FindFirstChildWhichIsA) == "function" and model:FindFirstChildWhichIsA("Weld", true) ~= nil then
 		local isFlyer = moveKind == "Fly"
-		local welds = collectJointWelds(model, rootPart, isFlyer)
+		local welds, hasJointPartWeld = collectJointWelds(model, rootPart, isFlyer)
 		if #welds > 0 then
 			local entry: WeldRigEntry = {
 				model = model,
@@ -652,6 +654,9 @@ function AnimalVisuals.AttachModel(model: Model)
 				end)
 			end
 			ensureWeldSteppedLoop()
+			return
+		end
+		if hasJointPartWeld then
 			return
 		end
 	end

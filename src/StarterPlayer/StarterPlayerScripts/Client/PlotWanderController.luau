@@ -52,6 +52,8 @@ export type WanderAgent = {
 	facesPlusZ: boolean?,
 	isWeldFlyer: boolean?,
 	bobPhase: number?,
+	rootPart: BasePart?,
+	isWeldRig: boolean?,
 }
 
 function PlotWanderController.ComputeHoverOffset(isWeldFlyer: boolean, elapsed: number, phaseOffset: number): number
@@ -256,7 +258,11 @@ function PlotWanderController.Init(): () -> ()
 			* floorRot
 			* CFrame.Angles(0, agent.localYaw, 0)
 			* facingRot
-		model:PivotTo(worldPivot)
+		if agent.isWeldRig and agent.rootPart and agent.rootPart.Parent and model.PrimaryPart == agent.rootPart then
+			agent.rootPart.CFrame = worldPivot
+		else
+			model:PivotTo(worldPivot)
+		end
 	end
 
 	local function tryAttachPet(model: Model, plotsFolder: Instance)
@@ -329,13 +335,12 @@ function PlotWanderController.Init(): () -> ()
 				math.clamp(localStart.Z, -limitZ, limitZ)
 			)
 
-			local localLook = floor.CFrame:VectorToObjectSpace(originPivot.LookVector)
-			local initialYaw = if (localLook.X * localLook.X + localLook.Z * localLook.Z) > 1e-4
-				then PlotWanderController.YawForDirection(localLook.X, localLook.Z)
-				else 0
-
+			local rootInst = model.PrimaryPart or model:FindFirstChild("Root")
+			local rootPart: BasePart? = if rootInst and rootInst:IsA("BasePart") then rootInst else nil
 			local hasBones = model:FindFirstChildWhichIsA("Bone", true) ~= nil
 			local hasMotor6D = model:FindFirstChildWhichIsA("Motor6D", true) ~= nil
+			local hasWeld = model:FindFirstChildWhichIsA("Weld", true) ~= nil
+			local isWeldRig = not hasBones and not hasMotor6D and hasWeld and rootPart ~= nil
 			local speciesAttr = model:GetAttribute("SpeciesModel")
 			local speciesName = if typeof(speciesAttr) == "string" and speciesAttr ~= "" then speciesAttr else model.Name
 			local moveKind = if typeof((AnimalVisuals :: any).ResolveMoveKind) == "function"
@@ -345,11 +350,9 @@ function PlotWanderController.Init(): () -> ()
 
 			local facesPlusZ = false
 			if not hasMotor6D and SurfMath and typeof(SurfMath.ModelFacesPlusZ) == "function" then
-				local hasJointPartRig = model:FindFirstChild("JointPart", true) ~= nil
-					or model:FindFirstChildWhichIsA("Weld", true) ~= nil
+				local hasJointPartRig = model:FindFirstChild("JointPart", true) ~= nil or hasWeld
 				if hasBones or hasJointPartRig then
-					local rootPart = model.PrimaryPart or model:FindFirstChild("Root")
-					local rootLook = if rootPart and rootPart:IsA("BasePart")
+					local rootLook = if rootPart
 						then rootPart.CFrame.LookVector
 						else originPivot.LookVector
 					local meshPart = model:FindFirstChildWhichIsA("MeshPart", true)
@@ -357,6 +360,13 @@ function PlotWanderController.Init(): () -> ()
 					facesPlusZ = SurfMath.ModelFacesPlusZ(hasBones, rootLook, meshLook)
 				end
 			end
+
+			local localLook = floor.CFrame:VectorToObjectSpace(originPivot.LookVector)
+			local initialYaw = if (localLook.X * localLook.X + localLook.Z * localLook.Z) > 1e-4
+				then (if facesPlusZ
+					then PlotWanderController.YawForDirection(-localLook.X, -localLook.Z)
+					else PlotWanderController.YawForDirection(localLook.X, localLook.Z))
+				else 0
 
 			local baseSpeed = math.clamp(petSize.Y * 1.35, 3.8, 7.2)
 			local agent: WanderAgent = {
@@ -376,6 +386,8 @@ function PlotWanderController.Init(): () -> ()
 				facesPlusZ = facesPlusZ,
 				isWeldFlyer = isWeldFlyer,
 				bobPhase = rng:NextNumber(0, math.pi * 2),
+				rootPart = rootPart,
+				isWeldRig = isWeldRig,
 			}
 			agents[model] = agent
 			if typeof((AnimalVisuals :: any).AttachModel) == "function" then
