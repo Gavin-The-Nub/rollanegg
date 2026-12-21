@@ -1033,6 +1033,13 @@ for _ = 1, 200 do
 end
 Runner.assertTrue(arrived, "Walking pet reaches its plot target cleanly")
 
+Runner.assertNear(PlotWanderController.ComputeHoverOffset(false, 1.0, 0), 0, 1e-4, "Non-flyer hover offset is 0")
+local hoverY = PlotWanderController.ComputeHoverOffset(true, 0.0, 0)
+Runner.assertTrue(hoverY >= 1.2 and hoverY <= 2.0, "Weld flyer hovers smoothly above groundY")
+Runner.assertNear(hoverY, 1.6, 1e-4, "Weld flyer base hover offset at sin=0 is 1.6")
+Runner.assertNear(PlotWanderController.ComputeHoverOffset(true, 0.0, math.pi * 0.5), 1.95, 1e-4, "Weld flyer peaks at 1.6 + 0.35")
+Runner.assertNear(PlotWanderController.ComputeHoverOffset(true, 0.0, -math.pi * 0.5), 1.25, 1e-4, "Weld flyer troughs at 1.6 - 0.35")
+
 -- 11. Unit-test BossFightSFX layered cues & Cancel()
 local playedSfx: { { name: string, vol: number?, pitch: number? } } = {}
 local scheduledFns: { () -> () } = {}
