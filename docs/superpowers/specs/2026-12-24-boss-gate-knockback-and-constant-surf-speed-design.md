@@ -27,9 +27,9 @@ Stationary showcase preview statues in `Workspace.SafezoneBossPreview` remain co
    - `ChooseKnockbackSide(bossX, limitX)`: returns `-1` when `bossX >= 0` else `+1` so bosses always tumble inward toward the open track rather than clipping into canyon walls.
    - `ShouldTriggerGatePass(prevDist, curDist, gateDistance, alreadyTriggered)`: swept check with `IMPACT_LEAD_STUDS = 8.0` so high-speed frames never miss a beaten boss and post-boss continuations never re-trigger already-passed biomes.
    - `SampleKnockback(elapsed, sideSign, restHeightOffset, flopHeightOffset)`: deterministic 3-phase cartoon curve:
-     - **Launch (`0..0.78s`)**: parabolic flight (`+18` studs peak Y), `-30` studs downhill (`-Z`), `sideSign * 18` studs sideways, rapid backward tumble flip (`0 -> -2.5*pi` pitch) + playful yaw/roll spin.
-     - **Bounce (`0.78..1.10s`)**: cartoon squash bounce (`+4.5` studs hop) settling onto back/side (`-0.5*pi` pitch) at `flopHeightOffset`.
-     - **Dizzy (`> 1.10s`)**: grounded flop with gentle sinusoidal dizzy rock (`±5°`) and continuous star orbit angle (`elapsed * 4.2`) with `starsAlpha` ramping smoothly `0 -> 1` starting mid-flight (`0.35s`).
+     - **Launch (`0..0.78s`)**: parabolic flight (`+20` studs peak Y), `-220` studs downhill (`-Z` — outrunning the 160 studs/sec surfer so the entire tumble happens visibly in front of the player!), `sideSign * 20` studs sideways, rapid backward tumble flip (`0 -> -2.5*pi` pitch) + playful yaw/roll spin.
+     - **Bounce (`0.78..1.10s`)**: cartoon squash bounce (`+6.0` studs hop) with a floor bounce dust ring + thud right in front of the player before settling onto back/side (`-0.5*pi` pitch) at `flopHeightOffset`.
+     - **Dizzy (`> 1.10s`)**: grounded flop with gentle sinusoidal dizzy rock (`±5°`) and continuous star orbit angle (`elapsed * 4.6`) with `starsAlpha` ramping smoothly `0 -> 1` starting early in flight (`0.18s`).
    - `DizzyStarLocalOffset(starIndex, starCount, orbitAngle, radius, bobPhase)`: 3D star orbit + gentle vertical bobbing offset around the boss's head.
 
 2. **`src/StarterPlayer/StarterPlayerScripts/Client/BossKnockbackVFX.luau`** (Self-cleaning procedural 3D cartoon VFX & SFX)
@@ -89,7 +89,7 @@ Stationary showcase preview statues in `Workspace.SafezoneBossPreview` remain co
 - **Skip button or runtime error during roll**: `executeRoll` always runs `ExitGateBlockMode()` in its post-`pcall` cleanup block, clearing all `BossKnockbackVFXTemp` instances and restoring every boss upright.
 - **Multiple defeated bosses in one run**: Each biome tracks its own `knockbackTriggered` boolean reset on `EnterGateBlockMode`, so a max-strength roll through all 14 beaten biomes triggers 14 crisp sequential cartoon knockbacks without double-triggering.
 - **ShadowRealm (14th biome)**: Has no server-side blocking clash (it's the final biome), yet still enters `GateBlock` mode at its rear end, tracks `lateralX`, and if beaten gets knocked back cleanly when the roll reaches the end of Shadow Realm.
-- **Flyer bosses vs. Ground bosses**: Flyers hover in `Patrol` and `GateBlock`, then crash-land onto `SlopeFloor` at `flopHeightOffset` during `KnockedOut` with stars orbiting above them, then smoothly lift back into hover when returning to `Patrol`.
+- **Flyer bosses vs. Ground bosses**: On mountain `SlopeFloor`s, winged bosses (`Phoenix`, `Mesh_Dragon`, `Mesh_FireDragon`, `Mesh_RockCandyDragon`, etc.) stand grounded right on the floor (`isUprightHover = false`, `bobAmp = 0`, `anim.hoverScale = 0`) just like non-winged bosses while still playing their wing-flap animations, so surfing eggs collide cleanly into them instead of sliding underneath.
 - **Low graphics setting**: Reduces comic particle counts, omits extra star trail particles, and uses 3 orbiting 3D stars instead of 5.
 
 ---

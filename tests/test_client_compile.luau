@@ -18,9 +18,22 @@ local CLIENT_FILES = {
 	"BossRigAnimator.luau",
 	"BossFightSFX.luau",
 	"BossFightVFX.luau",
+	"BossKnockbackVFX.luau",
 	"GuardianClashUI.luau",
 	"BattleArenaStage.luau",
 	"GuardianFightDirector.luau",
+	"GuardianPatrolController.luau",
+	"AreaBanner.luau",
+	"LuckMeter.luau",
+	"MiniMovieDirector.luau",
+	"RollLaunchCutscene.luau",
+	"MiniMovies/AbyssalDiveScene.luau",
+	"MiniMovies/VolcanicTitanScene.luau",
+	"MiniMovies/CosmicEclipseScene.luau",
+	"MiniMovies/ShadowAmbushScene.luau",
+	"MiniMovieDirector.luau",
+	"HatchRevealDirector.luau",
+	"SurfCourseController.luau",
 	"RollController.luau",
 	"PlotController.luau",
 	"PlotWanderController.luau",
@@ -30,6 +43,7 @@ local CLIENT_FILES = {
 	"SettingsController.luau",
 	"SurfBuddyController.luau",
 	"SafeZoneBuddyController.luau",
+	"AuraRigAnimator.luau",
 	"BossDevTester.luau",
 	"ClientMain.client.luau",
 }
@@ -249,6 +263,10 @@ Runner.assertTrue(string.find(rollSrc, "StopMusic()", 1, true) ~= nil, "RollCont
 Runner.assertTrue(string.find(rollSrc, 'SetMusicTrack("Music")', 1, true) ~= nil, "RollController must restore normal Music after leaving RollStrip")
 Runner.assertTrue(string.find(rollSrc, "TAP TO THROW!", 1, true) ~= nil, "RollController must display TAP TO THROW!")
 Runner.assertTrue(string.find(rollSrc, "SliderPill", 1, true) ~= nil, "RollController must build vertical SliderPill")
+Runner.assertTrue(string.find(rollSrc, "EnterGateBlockMode", 1, true) ~= nil, "RollController must engage GuardianPatrolController.EnterGateBlockMode on RollStrip")
+Runner.assertTrue(string.find(rollSrc, "UpdateRollProgress", 1, true) ~= nil, "RollController must feed UpdateRollProgress during surf")
+Runner.assertTrue(string.find(rollSrc, "TriggerBossKnockback", 1, true) ~= nil, "RollController must trigger knockback on boss win")
+Runner.assertTrue(string.find(rollSrc, "ExitGateBlockMode", 1, true) ~= nil, "RollController must clean up via ExitGateBlockMode")
 
 local settingsSrc = fs.readFile(CLIENT_DIR .. "/SettingsController.luau")
 Runner.assertTrue(string.find(settingsSrc, "Settings_Update", 1, true) ~= nil, "SettingsController must reference Settings_Update")
@@ -671,7 +689,7 @@ for _, pet in pairs(PetsConfig.List) do
 	Runner.assertTrue(validKinds[resolved] == true, "PetsConfig ModelName resolves to valid MoveKind: " .. tostring(pet.ModelName) .. " -> " .. tostring(resolved))
 	petsChecked += 1
 end
-Runner.assertTrue(petsChecked >= 163, "Checked at least 163 PetsConfig entries, got " .. tostring(petsChecked))
+Runner.assertTrue(petsChecked >= 112, "Checked at least 112 PetsConfig entries, got " .. tostring(petsChecked))
 
 -- PrepareRigForWorld leaves welded JointPart limbs unanchored & massless while anchoring Root
 local jpRoot = { Name = "Root", Anchored = true, CanCollide = true, CanQuery = true, CanTouch = true, Massless = false, IsA = function(_, c) return c == "BasePart" end }

@@ -12,11 +12,23 @@ local SlopeMath = require(Shared:WaitForChild("SlopeMath"))
 local PetRoll = require(Shared:WaitForChild("PetRoll"))
 local Boosts = require(Shared:WaitForChild("Boosts"))
 local GuardianClashMath = require(Shared:WaitForChild("GuardianClashMath"))
+local SurfSteerMath = require(Shared:WaitForChild("SurfSteerMath"))
 
 local RollService = {}
 local playerData: any = nil
 local guardianService: any = nil
-local activeRolls: { [number]: { rollId: string, petRecord: any, timeoutThread: thread?, pendingClash: any? } } = {}
+local activeRolls: {
+	[number]: {
+		rollId: string,
+		petRecord: any,
+		timeoutThread: thread?,
+		pendingClash: any?,
+		rollDistance: number,
+		luckRolls: number,
+		minSizeSteps: number,
+		maxCombo: number,
+	},
+} = {}
 local rng = Random.new()
 local onRollFinished: ((Player, any, boolean) -> ())? = nil
 
@@ -29,23 +41,77 @@ function RollService.SetOnRollFinished(fn: ((Player, any, boolean) -> ())?)
 	onRollFinished = fn
 end
 
-local function finalizeRoll(player: Player, rollId: string)
+local function copyRolledIntoRecord(petRecord: any, rolled: any)
+	petRecord.petId = rolled.petId
+	petRecord.modelName = rolled.modelName
+	petRecord.name = rolled.name
+	petRecord.area = rolled.area
+	petRecord.areaName = rolled.areaName
+	petRecord.rank = rolled.rank
+	petRecord.rarity = rolled.rarity
+	petRecord.baseIncome = rolled.baseIncome
+	petRecord.mutation = rolled.mutation
+	petRecord.multiplier = rolled.multiplier
+	petRecord.size = rolled.size
+	petRecord.sizeSteps = rolled.sizeSteps
+	petRecord.sizeTitle = rolled.sizeTitle
+	petRecord.finalIncome = rolled.finalIncome
+	petRecord.isLuckyCatch = rolled.isLuckyCatch
+	petRecord.luckyTier = rolled.luckyTier
+	petRecord.luckyScore = rolled.luckyScore
+	petRecord.oneIn = rolled.oneIn
+end
+
+local function finalizeRoll(player: Player, rollId: string, rawComboCount: any?): (any?, number, number, boolean)
 	if not player or not playerData then
-		return nil
+		return nil, 0, 1, false
 	end
 	local pending = activeRolls[player.UserId]
 	if not pending or pending.rollId ~= rollId then
-		return nil
+		return nil, 0, 1, false
 	end
 	activeRolls[player.UserId] = nil
+	if typeof((player :: any).SetAttribute) == "function" then
+		player:SetAttribute("IsSurfing", false)
+	end
 	if pending.timeoutThread ~= nil and coroutine.running() ~= pending.timeoutThread then
 		pcall(task.cancel, pending.timeoutThread)
 	end
 	local data = playerData.GetData(player)
 	if not data then
-		return nil
+		return nil, 0, 1, false
 	end
+
+	-- Validate & apply mid-roll Clover / Golden Ring steering combo luck bonus
+	local clampedCombo = 0
+	if typeof(rawComboCount) == "number" and rawComboCount == rawComboCount and math.abs(rawComboCount) ~= math.huge and rawComboCount > 0 then
+		local maxAllowed = math.min(SurfSteerMath.MAX_COMBO, math.max(0, pending.maxCombo or 0))
+		clampedCombo = math.clamp(math.floor(rawComboCount + 0.5), 0, maxAllowed)
+	end
+	local comboLuckMult = SurfSteerMath.ComboLuckMultiplier(clampedCombo)
+	local comboUpgraded = false
+
 	local pet = pending.petRecord
+	if clampedCombo > 0 then
+		local extraRolls = SurfSteerMath.BonusLuckRolls(clampedCombo)
+		if extraRolls > 0 and pending.rollDistance then
+			local bonusCandidate = PetRoll.RollForDistance(
+				pending.rollDistance,
+				extraRolls,
+				rng,
+				data.RecentPets,
+				pending.minSizeSteps or 0
+			)
+			local curOneIn = pet.oneIn or 1
+			local candOneIn = bonusCandidate.oneIn or 1
+			local curIncome = pet.finalIncome or 0
+			local candIncome = bonusCandidate.finalIncome or 0
+			if candOneIn > curOneIn or (candOneIn == curOneIn and candIncome > curIncome) then
+				copyRolledIntoRecord(pet, bonusCandidate)
+				comboUpgraded = true
+			end
+		end
+	end
 	if typeof(data.DiscoveredPets) ~= "table" then
 		data.DiscoveredPets = {}
 	end
@@ -82,7 +148,7 @@ local function finalizeRoll(player: Player, rollId: string)
 	if onRollFinished then
 		task.spawn(onRollFinished, player, pet, isNewBestLuck)
 	end
-	return pet
+	return pet, clampedCombo, comboLuckMult, comboUpgraded
 end
 
 function RollService.ClearPlayer(player: Player)
@@ -92,6 +158,8 @@ function RollService.ClearPlayer(player: Player)
 	local pending = activeRolls[player.UserId]
 	if pending then
 		finalizeRoll(player, pending.rollId)
+	elseif typeof((player :: any).SetAttribute) == "function" then
+		player:SetAttribute("IsSurfing", false)
 	end
 end
 
@@ -206,10 +274,14 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	}
 
 	local rollId = HttpService:GenerateGUID(false)
-	local speedFactor = 1 + math.max(0, surfBuffs.SpeedMult or 0)
-	local duration = math.max(0.8, SlopeMath.ComputeRollDuration(targetDistance) / speedFactor)
+	local speedFactor = 1 + math.clamp((surfBuffs.SpeedMult or 0) * 0.35, 0, 0.25)
+	local duration = math.max(0.8, SlopeMath.ComputeRollDuration(targetDistance, 0) / speedFactor)
 	local lateralOffset = (rng:NextNumber() * 2 - 1) * 22
-	local trajectory = SlopeMath.SampleTrajectory(targetDistance, 64, lateralOffset)
+	local steps = SlopeMath.RecommendedSteps(0, targetDistance)
+	local trajectory = SlopeMath.SampleTrajectorySegment(0, targetDistance, steps, lateralOffset)
+	local courseSeed = rng:NextInteger(1, 2147483640)
+	local initialCourse = SurfSteerMath.GenerateCourse(courseSeed, AreasConfig.StartGap, targetDistance, lateralOffset)
+	local maxCombo = SurfSteerMath.MaxPossibleCombo(initialCourse)
 
 	local clashPayload: any = nil
 	local pendingClash: any = nil
@@ -245,13 +317,20 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 		end
 	end
 
-	local rollEntry: { rollId: string, petRecord: any, timeoutThread: thread?, pendingClash: any? } = {
+	local rollEntry = {
 		rollId = rollId,
 		petRecord = petRecord,
-		timeoutThread = nil,
+		timeoutThread = nil :: thread?,
 		pendingClash = pendingClash,
+		rollDistance = rollDistanceForPet,
+		luckRolls = luckRolls,
+		minSizeSteps = minSizeSteps,
+		maxCombo = maxCombo,
 	}
 	activeRolls[player.UserId] = rollEntry
+	if typeof((player :: any).SetAttribute) == "function" then
+		player:SetAttribute("IsSurfing", true)
+	end
 
 	local extraTimeout = if pendingClash then 65 else 3.5
 	rollEntry.timeoutThread = task.delay(duration + extraTimeout, function()
@@ -265,6 +344,7 @@ function RollService.StartRoll(player: Player, meterOrArg: any, requestedPowerOr
 	return {
 		ok = true,
 		rollId = rollId,
+		courseSeed = courseSeed,
 		trailId = data.EquippedTrail or "",
 		targetDistance = targetDistance,
 		duration = duration,
@@ -321,26 +401,18 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 			if guardianService then
 				guardianService.MarkSeen(player, nextBlock.areaKey)
 			end
+			local prevGateDist = pc.gateDistance
 			pc.areaKey = ng.AreaKey
 			pc.gateDistance = nextBlock.gateDistance
 			local segDist = math.max(AreasConfig.StartGap, nextBlock.gateDistance - 1)
 			local rolledNext = PetRoll.RollForDistance(segDist, pc.luckRolls, rng, if data then data.RecentPets else nil, pc.minSizeSteps)
-			entry.petRecord.petId = rolledNext.petId
-			entry.petRecord.modelName = rolledNext.modelName
-			entry.petRecord.name = rolledNext.name
-			entry.petRecord.area = rolledNext.area
-			entry.petRecord.areaName = rolledNext.areaName
-			entry.petRecord.rank = rolledNext.rank
-			entry.petRecord.rarity = rolledNext.rarity
-			entry.petRecord.baseIncome = rolledNext.baseIncome
-			entry.petRecord.mutation = rolledNext.mutation
-			entry.petRecord.multiplier = rolledNext.multiplier
-			entry.petRecord.size = rolledNext.size
-			entry.petRecord.sizeSteps = rolledNext.sizeSteps
-			entry.petRecord.sizeTitle = rolledNext.sizeTitle
-			entry.petRecord.finalIncome = rolledNext.finalIncome
-			entry.petRecord.oneIn = rolledNext.oneIn
-			local nextDuration = math.max(0.8, SlopeMath.ComputeRollDuration(nextBlock.gateDistance) / pc.speedFactor)
+			copyRolledIntoRecord(entry.petRecord, rolledNext)
+			entry.rollDistance = segDist
+			local nextCourseSeed = rng:NextInteger(1, 2147483640)
+			local nextCourse = SurfSteerMath.GenerateCourse(nextCourseSeed, prevGateDist, nextBlock.gateDistance, pc.lateralOffset)
+			entry.maxCombo = math.min(SurfSteerMath.MAX_COMBO, (entry.maxCombo or 0) + SurfSteerMath.MaxPossibleCombo(nextCourse))
+			local nextDuration = math.max(0.8, SlopeMath.ComputeRollDuration(nextBlock.gateDistance, prevGateDist) / pc.speedFactor)
+			local nextSteps = SlopeMath.RecommendedSteps(prevGateDist, nextBlock.gateDistance)
 			if entry.timeoutThread then
 				task.cancel(entry.timeoutThread)
 			end
@@ -355,7 +427,8 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 				guardianBuff = guardianBuff,
 				finalDistance = nextBlock.gateDistance,
 				duration = nextDuration,
-				trajectory = SlopeMath.SampleTrajectory(nextBlock.gateDistance, 64, pc.lateralOffset),
+				courseSeed = nextCourseSeed,
+				trajectory = SlopeMath.SampleTrajectorySegment(prevGateDist, nextBlock.gateDistance, nextSteps, pc.lateralOffset),
 				nextClash = {
 					areaKey = ng.AreaKey,
 					guardianName = ng.Name,
@@ -374,21 +447,20 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 	entry.pendingClash = nil
 	local finalZone = SlopeMath.GetZoneAtDistance(pc.rawTargetDistance)
 	local rolledFinal = PetRoll.RollForDistance(pc.rawTargetDistance, pc.luckRolls, rng, if data then data.RecentPets else nil, pc.minSizeSteps)
-	entry.petRecord.petId = rolledFinal.petId
-	entry.petRecord.modelName = rolledFinal.modelName
-	entry.petRecord.name = rolledFinal.name
-	entry.petRecord.area = rolledFinal.area
-	entry.petRecord.areaName = rolledFinal.areaName
-	entry.petRecord.rank = rolledFinal.rank
-	entry.petRecord.rarity = rolledFinal.rarity
-	entry.petRecord.baseIncome = rolledFinal.baseIncome
-	entry.petRecord.mutation = rolledFinal.mutation
-	entry.petRecord.multiplier = rolledFinal.multiplier
-	entry.petRecord.size = rolledFinal.size
-	entry.petRecord.sizeSteps = rolledFinal.sizeSteps
-	entry.petRecord.sizeTitle = rolledFinal.sizeTitle
-	entry.petRecord.finalIncome = rolledFinal.finalIncome
-	entry.petRecord.oneIn = rolledFinal.oneIn
+	copyRolledIntoRecord(entry.petRecord, rolledFinal)
+	entry.rollDistance = pc.rawTargetDistance
+	local finalCourseSeed = rng:NextInteger(1, 2147483640)
+	local finalCourse = SurfSteerMath.GenerateCourse(finalCourseSeed, pc.gateDistance, pc.rawTargetDistance, pc.lateralOffset)
+	entry.maxCombo = math.min(SurfSteerMath.MAX_COMBO, (entry.maxCombo or 0) + SurfSteerMath.MaxPossibleCombo(finalCourse))
+
+	local finalDuration = math.max(0.8, SlopeMath.ComputeRollDuration(pc.rawTargetDistance, pc.gateDistance) / pc.speedFactor)
+	local finalSteps = SlopeMath.RecommendedSteps(pc.gateDistance, pc.rawTargetDistance)
+	if entry.timeoutThread then
+		task.cancel(entry.timeoutThread)
+	end
+	entry.timeoutThread = task.delay(finalDuration + 4.0, function()
+		finalizeRoll(player, rollId)
+	end)
 
 	return {
 		ok = true,
@@ -397,26 +469,33 @@ function RollService.ResolveClash(player: Player, rollId: any, turns: any)
 		autoEquipped = markRes.autoEquipped,
 		guardianBuff = guardianBuff,
 		finalDistance = pc.rawTargetDistance,
-		duration = math.max(0.8, SlopeMath.ComputeRollDuration(pc.rawTargetDistance) / pc.speedFactor),
-		trajectory = SlopeMath.SampleTrajectory(pc.rawTargetDistance, 64, pc.lateralOffset),
+		duration = finalDuration,
+		courseSeed = finalCourseSeed,
+		trajectory = SlopeMath.SampleTrajectorySegment(pc.gateDistance, pc.rawTargetDistance, finalSteps, pc.lateralOffset),
 		zoneKey = finalZone.Key,
 		zoneName = finalZone.Name,
 		pet = entry.petRecord,
 	}
 end
 
-function RollService.FinishRoll(player: Player, rollId: any)
+function RollService.FinishRoll(player: Player, rollId: any, comboCount: any?)
 	if not player then
 		return { ok = false, error = "Invalid player" }
 	end
 	if typeof(rollId) ~= "string" or rollId == "" then
 		return { ok = false, error = "Invalid rollId" }
 	end
-	local pet = finalizeRoll(player, rollId)
+	local pet, clampedCombo, comboLuckMult, comboUpgraded = finalizeRoll(player, rollId, comboCount)
 	if not pet then
 		return { ok = false, error = "No matching active roll" }
 	end
-	return { ok = true, pet = pet }
+	return {
+		ok = true,
+		pet = pet,
+		comboCount = clampedCombo,
+		comboLuckMult = comboLuckMult,
+		comboUpgraded = comboUpgraded,
+	}
 end
 
 return RollService

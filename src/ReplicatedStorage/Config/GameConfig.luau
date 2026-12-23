@@ -2,7 +2,7 @@
 return {
 	MaxPlayers = 5,
 	PlotCount = 5,
-	DataStoreName = "RollAnEgg_v1",
+	DataStoreName = "RollAnEgg_v2",
 	AutoSaveInterval = 60,
 	OfflineEarningsMaxSeconds = 8 * 3600,
 	LeaderboardRefreshInterval = 60,
@@ -10,7 +10,8 @@ return {
 	StartingEggs = {
 		BasicEgg = 1,
 	},
-	DefaultTrailId = "StarterTrail",
+	DefaultAuraId = "StarterAura",
+	DefaultTrailId = "",
 	WalkSpeed = 24,
 	BasePetSlots = 8,
 	SummitY = 1450,
@@ -49,6 +50,11 @@ return {
 		BaseFlightTime = 1.6,
 		FlightTimeExponent = 0.585,
 		MaxFlightTime = 6,
+		SurfCruiseSpeed = 160,
+		SurfAccelTime = 0.30,
+		SurfBrakeTime = 0.65,
+		MinRollDuration = 0.85,
+		MaxRollDuration = 28.0,
 		MeterRatings = {
 			{ Min = 0.92, Text = "PERFECT!", Color = Color3.fromRGB(120, 255, 120) },
 			{ Min = 0.72, Text = "GREAT!", Color = Color3.fromRGB(190, 255, 90) },

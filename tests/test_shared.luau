@@ -15,10 +15,10 @@ local function makeFolder(dir: string, names: { string })
 end
 
 local configFolder = makeFolder("src/ReplicatedStorage/Config", {
-	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig"
+	"GameConfig", "RarityConfig", "AreasConfig", "EggsConfig", "AurasConfig", "TrailsConfig", "PetsConfig", "MutationsConfig", "LevelConfig", "StandsConfig", "FenceConfig"
 })
 local sharedFolder = makeFolder("src/ReplicatedStorage/Shared", {
-	"SlopeMath", "RollMeterMath", "PetRoll", "Boosts", "NumberFormat", "EggHatchMath", "PullUpAnimMath", "ThrowAnimMath"
+	"SlopeMath", "RollMeterMath", "PetRoll", "Boosts", "NumberFormat", "EggHatchMath", "PullUpAnimMath", "ThrowAnimMath", "RollFXMath"
 })
 local repStorage = {
 	Config = configFolder,
@@ -76,9 +76,9 @@ Runner.assertEq(zBefore.Key, "Forest", "Distance 0 maps to Forest")
 local zFirst = SlopeMath.GetZoneAtDistance(AreasConfig.StartGap)
 Runner.assertEq(zFirst.Key, "Forest", "StartGap is Forest")
 local zLast = SlopeMath.GetZoneAtDistance(AreasConfig.TotalDistance)
-Runner.assertEq(zLast.Key, "EclipseKingdom", "TotalDistance is EclipseKingdom")
+Runner.assertEq(zLast.Key, "ShadowRealm", "TotalDistance is ShadowRealm")
 local zBeyond = SlopeMath.GetZoneAtDistance(AreasConfig.TotalDistance + 5000)
-Runner.assertEq(zBeyond.Key, "EclipseKingdom", "Beyond TotalDistance maps to EclipseKingdom")
+Runner.assertEq(zBeyond.Key, "ShadowRealm", "Beyond TotalDistance maps to ShadowRealm")
 
 local distMin = SlopeMath.ComputeTargetDistance(1, 0, -1)
 Runner.assertNear(distMin, AreasConfig.StartGap, 1e-4, "ComputeTargetDistance clamps to StartGap")
@@ -86,8 +86,48 @@ local distMax = SlopeMath.ComputeTargetDistance(1e9, 1, 1)
 Runner.assertNear(distMax, AreasConfig.TotalDistance, 1e-4, "ComputeTargetDistance clamps to TotalDistance")
 local distExact = SlopeMath.ComputeTargetDistance(100, 1, 0)
 Runner.assertNear(distExact, 100 + GameConfig.Throw.MeterBonusStuds, 1e-4, "ComputeTargetDistance uses PushPower + BonusStuds")
-Runner.assertNear(SlopeMath.ComputeRollDuration(55), 1.6, 1e-4, "RollDuration at FirstThrowDistance is 1.6s")
-Runner.assertNear(SlopeMath.ComputeRollDuration(1e6), 6.0, 1e-4, "RollDuration caps at 6.0s")
+
+-- Constant visual cruise-speed checks (~160 visual studs/sec, ~1.5s/biome, ~22s full mountain)
+Runner.assertTrue(SlopeMath.TOTAL_VISUAL_DISTANCE > 3300 and SlopeMath.TOTAL_VISUAL_DISTANCE < 3600, "Total visual distance matches 14-biome slope")
+for _, testDist in ipairs({ 0, AreasConfig.StartGap, 55, 173, 500, 1500, AreasConfig.TotalDistance }) do
+	local vis = SlopeMath.LogicalToVisualDistance(testDist)
+	local back = SlopeMath.VisualToLogicalDistance(vis)
+	Runner.assertNear(back, testDist, 1e-3, "VisualToLogicalDistance round-trips logical distance " .. tostring(testDist))
+end
+
+local durShort = SlopeMath.ComputeRollDuration(55)
+local durForest = SlopeMath.ComputeRollDuration(173)
+local durMid = SlopeMath.ComputeRollDuration(1000)
+local durFull = SlopeMath.ComputeRollDuration(AreasConfig.TotalDistance)
+Runner.assertTrue(durShort >= 0.85 and durShort <= 1.3, "Short weak throw duration is snappy (~0.85..1.3s), got " .. tostring(durShort))
+Runner.assertTrue(durForest > 1.4 and durForest < 2.2, "1-biome Forest duration is ~1.5-2.0s, got " .. tostring(durForest))
+Runner.assertTrue(durMid > durForest and durFull > durMid, "Roll duration grows linearly with visual slope distance")
+Runner.assertTrue(durFull >= 20.0 and durFull <= 24.0, "Full 14-biome mountain run is ~22s cruise, got " .. tostring(durFull))
+Runner.assertNear(SlopeMath.ComputeRollDuration(1e6), durFull, 1e-4, "RollDuration beyond TotalDistance clamps to full mountain duration")
+
+-- Verify weak/mid/strong rolls cruise at the SAME visual world speed (~160 studs/sec)
+local function measureCruiseSpeed(dist: number): number
+	local dur = SlopeMath.ComputeRollDuration(dist)
+	local seg = SlopeMath.SampleTrajectory(dist, 100, 0)
+	local iA = 40
+	local iB = 60
+	local vA = SlopeMath.LogicalToVisualDistance(seg[iA].dist)
+	local vB = SlopeMath.LogicalToVisualDistance(seg[iB].dist)
+	local dt = ((iB - iA) / 100) * dur
+	return (vB - vA) / dt
+end
+local speedForest = measureCruiseSpeed(260)
+local speedMid = measureCruiseSpeed(1200)
+local speedMax = measureCruiseSpeed(AreasConfig.TotalDistance)
+Runner.assertNear(speedForest, GameConfig.Throw.SurfCruiseSpeed, 6.0, "Early roll cruises at SurfCruiseSpeed")
+Runner.assertNear(speedMid, GameConfig.Throw.SurfCruiseSpeed, 4.0, "Mid roll cruises at SurfCruiseSpeed")
+Runner.assertNear(speedMax, GameConfig.Throw.SurfCruiseSpeed, 4.0, "Max-strength roll cruises at exact same SurfCruiseSpeed")
+
+-- Segment trajectory starts at startDist and ends at endDist cleanly
+local segCont = SlopeMath.SampleTrajectorySegment(173, 500, 40, 0)
+Runner.assertNear(segCont[1].dist, 173, 1e-2, "Continuation segment starts at gate distance")
+Runner.assertNear(segCont[#segCont].dist, 500, 1e-2, "Continuation segment ends at target distance")
+Runner.assertTrue(SlopeMath.ComputeRollDuration(500, 173) < SlopeMath.ComputeRollDuration(500, 0), "Segment duration covers only remaining visual span")
 
 local traj = SlopeMath.SampleTrajectory(500, 20, 0)
 Runner.assertEq(#traj, 21, "Trajectory has numSteps + 1 points")
@@ -115,10 +155,14 @@ Runner.assertEq(RollMeterMath.BonusStuds(1), GameConfig.Throw.MeterBonusStuds, "
 Runner.assertEq(RollMeterMath.RatingFor(0.95).Text, "PERFECT!", "0.95 is PERFECT!")
 Runner.assertEq(RollMeterMath.RatingFor(0.2).Text, "BAD", "0.2 is BAD")
 
--- Boosts tests (Trail + future Gamepass hooks)
+-- Boosts tests (Aura + Index Trail + Gamepass hooks)
 local Boosts = customRequire(sharedFolder.Boosts)
-Runner.assertNear(Boosts.GetTrailMultiplier("StarterTrail"), 1.0, 1e-4, "StarterTrail 1x")
-Runner.assertNear(Boosts.GetTrailMultiplier("ForestTrail"), 1.25, 1e-4, "ForestTrail 1.25x")
+Runner.assertNear(Boosts.GetAuraMultiplier("StarterAura"), 1.0, 1e-4, "StarterAura 1x")
+Runner.assertNear(Boosts.GetAuraMultiplier("ForestAura"), 1.25, 1e-4, "ForestAura 1.25x")
+Runner.assertNear(Boosts.GetTrailCashMultiplier("ForestIndexTrail"), 1.02, 1e-4, "ForestIndexTrail +2% Money")
+Runner.assertNear(Boosts.GetTrailCashMultiplier("MythicalParadiseIndexTrail"), 1.20, 1e-4, "MythicalParadiseIndexTrail +20% Money")
+Runner.assertNear(Boosts.GetTrailPowerMultiplier("ShadowRealmIndexTrail"), 1.18, 1e-4, "ShadowRealmIndexTrail +18% Power")
+Runner.assertNear(Boosts.GetTrailPowerMultiplier("ForestIndexTrail"), 1.0, 1e-4, "Money trail gives 1x Power")
 local mockPlr = {
 	GetAttribute = function(_, attr: string)
 		if attr == "GamepassXpMult" then return 2 end
@@ -127,15 +171,17 @@ local mockPlr = {
 		return nil
 	end,
 }
-Runner.assertNear(Boosts.GetPlayerXpMultiplier(mockPlr, { EquippedTrail = "DesertTrail" }), 4.0, 1e-4, "DesertTrail 2x * GamepassXpMult 2x = 4x")
+Runner.assertNear(Boosts.GetPlayerXpMultiplier(mockPlr, { EquippedAura = "DesertAura" }), 4.0, 1e-4, "DesertAura 2x * GamepassXpMult 2x = 4x")
+Runner.assertNear(Boosts.GetPlayerXpMultiplier(mockPlr, { EquippedAura = "DesertAura", EquippedTrail = "ShadowRealmIndexTrail" }), 4.72, 1e-4, "DesertAura 2x * PowerTrail 1.18x * Gamepass 2x = 4.72x")
+Runner.assertNear(Boosts.GetPlayerCashMultiplier(mockPlr, { EquippedTrail = "MythicalParadiseIndexTrail" }), 3.60, 1e-4, "GamepassCashMult 3x * MoneyTrail 1.20x = 3.60x")
 Runner.assertNear(Boosts.GetGamepassCashMultiplier(mockPlr), 3.0, 1e-4, "GamepassCashMult 3x")
 Runner.assertEq(Boosts.GetLuckRolls(mockPlr), 3, "LuckRolls = 1 + 2")
 
 -- PetRoll tests (SubArea ceilings, Gaussian weights, anti-repeat, luck rolls)
 local rng = Random.new(42)
 local rolled = PetRoll.RollForDistance(AreasConfig.TotalDistance, 1, rng)
-Runner.assertEq(rolled.area, "EclipseKingdom", "Rolled in EclipseKingdom")
-Runner.assertEq(rolled.areaName, "Eclipse Kingdom", "Rolled areaName matches")
+Runner.assertEq(rolled.area, "ShadowRealm", "Rolled in ShadowRealm")
+Runner.assertEq(rolled.areaName, "Shadow Realm", "Rolled areaName matches")
 Runner.assertTrue(typeof(rolled.petId) == "string" and #rolled.petId > 0, "petId present")
 Runner.assertTrue(typeof(rolled.modelName) == "string" and #rolled.modelName > 0, "modelName present")
 Runner.assertTrue(typeof(rolled.name) == "string" and #rolled.name > 0, "name present")
@@ -178,7 +224,12 @@ Runner.assertEq(NumberFormat.Format(999.96), "1K", "Format 999.96 -> 1K")
 Runner.assertEq(NumberFormat.Format(999950), "1M", "Format 999950 -> 1M")
 Runner.assertEq(NumberFormat.Format(math.huge), "INF", "Format +inf -> INF")
 Runner.assertEq(NumberFormat.Format(-math.huge), "-INF", "Format -inf -> -INF")
-Runner.assertEq(NumberFormat.Format(1e40), "10000000Dc", "Format very large float without %d overflow")
+Runner.assertEq(NumberFormat.Format(1e36), "1Ud", "Format 1e36 -> 1Ud")
+Runner.assertEq(NumberFormat.Format(1e39), "1Dd", "Format 1e39 -> 1Dd")
+Runner.assertEq(NumberFormat.Format(1e40), "10Dd", "Format 1e40 -> 10Dd")
+Runner.assertEq(NumberFormat.Format(1e63), "1Vg", "Format 1e63 -> 1Vg")
+Runner.assertEq(NumberFormat.Format(1e303), "1Ce", "Format 1e303 -> 1Ce")
+Runner.assertEq(NumberFormat.Format(1e306), "1000Ce", "Format very large float without %d overflow")
 
 -- EggHatchMath tests
 local EggHatchMath = customRequire(sharedFolder.EggHatchMath)
@@ -213,6 +264,14 @@ Runner.assertNear(camEnd.fov, 50, 1e-4, "Hatch camera zooms to FOV 50")
 local revCam = EggHatchMath.ComputeRevealCameraParams(0, -1, Vector3.new(0, 5, 0), Vector3.new(4, 4, 4), 1920, 1080, 0)
 Runner.assertNear(revCam.fov, 55, 1e-4, "Reveal camera uses FOV 55")
 Runner.assertTrue(revCam.camDist > 4, "Reveal camera auto-fits outside pet radius")
+
+local slopeSpot = Vector3.new(0, 800, -1000)
+local slopeBoxCenter = slopeSpot + Vector3.new(0, 4, 0)
+local slopeCam = EggHatchMath.ComputeSlopedRevealCamera(slopeSpot, slopeBoxCenter, Vector3.new(8, 8, 10), 0.45, 1920, 1080, 0)
+local floorAtSlopeCam = slopeSpot.Y + (slopeCam.camPos.Z - slopeSpot.Z) * 0.45
+Runner.assertNear(slopeCam.camPos.X, slopeSpot.X, 1e-4, "Sloped reveal camera centers cleanly along Z axis at t=0")
+Runner.assertTrue(slopeCam.camPos.Z > slopeSpot.Z + 10, "Sloped reveal camera sits uphill (+Z) looking downhill")
+Runner.assertTrue(slopeCam.camPos.Y >= floorAtSlopeCam + 4.4, "Sloped reveal camera stays safely above uphill slope floor")
 
 local pop0 = EggHatchMath.ComputePetPopScale(0, 0.4)
 local popMid = EggHatchMath.ComputePetPopScale(0.24, 0.4)
@@ -277,7 +336,8 @@ local fakePlr = {
 	end,
 }
 local boostData = {
-	EquippedTrail = "StarterTrail",
+	EquippedAura = "StarterAura",
+	EquippedTrail = "",
 	ActiveBoosts = {
 		LuckMult = 5,
 		LuckExpiresAt = 2000,
@@ -307,5 +367,100 @@ Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1110, "Higher-tier boos
 Boosts.ApplyTimedBoost(boostProfile, { Kind = "Luck", Mult = 2, DurationSeconds = 100 }, 1060)
 Runner.assertEq(boostProfile.ActiveBoosts.LuckMult, 5, "Lower-tier boost should preserve stronger multiplier")
 Runner.assertEq(boostProfile.ActiveBoosts.LuckExpiresAt, 1150, "Lower-tier boost should extend expiry proportionally")
+
+-- RollFXMath tests (Strike Bowl presentation)
+local RollFXMath = customRequire(sharedFolder.RollFXMath)
+Runner.assertTrue(math.abs(RollFXMath.HookShape(0)) < 1e-9, "Hook starts at zero offset")
+Runner.assertTrue(math.abs(RollFXMath.HookShape(1)) < 1e-9, "Hook returns to zero at the server end point")
+Runner.assertTrue(math.abs(RollFXMath.HookOffset(1, 5, 1)) < 1e-9, "Hook offset is zero at alpha=1 so the final landing is unchanged")
+local hookPeak = 0
+local hookPeakAt = 0
+for i = 0, 100 do
+	local h = RollFXMath.HookShape(i / 100)
+	if h > hookPeak then
+		hookPeak = h
+		hookPeakAt = i / 100
+	end
+end
+Runner.assertTrue(math.abs(hookPeak - 1) < 0.02, "Hook shape is normalised to peak 1")
+Runner.assertTrue(hookPeakAt > 0.5 and hookPeakAt < 0.7, "Hook peaks late in the lane like a bowling hook")
+Runner.assertEq(RollFXMath.HookOffset(0.6, 4, -1) < 0, true, "Negative sign hooks left")
+Runner.assertTrue(RollFXMath.HookAmplitude(10) >= 2 and RollFXMath.HookAmplitude(100000) <= 6, "Hook amplitude is clamped")
+Runner.assertTrue(RollFXMath.HookSlope(0.3, 4, 1) > 0 and RollFXMath.HookSlope(0.9, 4, 1) < 0, "Hook slope turns back toward the lane")
+
+local cs = RollFXMath.NewContactState()
+Runner.assertEq(RollFXMath.StepContact(cs, 0.1), nil, "No impact when never airborne")
+Runner.assertEq(RollFXMath.StepContact(cs, 3.0), nil, "Airborne reports nothing")
+Runner.assertEq(RollFXMath.StepContact(cs, 6.0), nil, "Rising reports nothing")
+local landing = RollFXMath.StepContact(cs, 0.0)
+Runner.assertTrue(landing ~= nil and (landing :: number) > 0.9, "Landing from the apex gives strong impact")
+Runner.assertEq(RollFXMath.StepContact(cs, 0.0), nil, "Still grounded -> no repeat impact")
+RollFXMath.StepContact(cs, 0.6)
+Runner.assertEq(RollFXMath.StepContact(cs, 0.0), nil, "Tiny hop below MIN_AIR_FOR_CONTACT is ignored")
+RollFXMath.StepContact(cs, 2.0)
+local softLanding = RollFXMath.StepContact(cs, 0.0)
+Runner.assertTrue(softLanding ~= nil and (softLanding :: number) >= 0.2 and (softLanding :: number) < 0.5, "Small hop gives soft impact")
+
+Runner.assertTrue(RollFXMath.SquashScale(0, 1) < 0.9, "Squash compresses on impact")
+Runner.assertEq(RollFXMath.SquashScale(1, 1), 1, "Squash settles back to 1")
+Runner.assertEq(RollFXMath.SquashScale(-0.1, 1), 1, "No squash before contact")
+Runner.assertEq(RollFXMath.SpeedFactor(0), 0, "Speed factor floor")
+Runner.assertEq(RollFXMath.SpeedFactor(1000), 1, "Speed factor ceiling")
+Runner.assertTrue(math.abs(RollFXMath.AngleDelta(0.1, 2 * math.pi - 0.1) + 0.2) < 1e-6, "AngleDelta takes the short way round")
+
+local standP = Vector3.new(0, 100, 0)
+local cp0, look0, fov0 = RollFXMath.WindupCamera(standP, 0, 70)
+Runner.assertTrue(math.abs(cp0.X - 1.8) < 1e-6 and math.abs(cp0.Z - 8.2) < 1e-6, "Wind-up starts exactly at the aim camera")
+Runner.assertEq(fov0, 70, "Wind-up starts at the base FOV")
+local _, _, fov1 = RollFXMath.WindupCamera(standP, 1, 70)
+Runner.assertTrue(fov1 < 60, "Wind-up tightens FOV for tension")
+local tp0 = RollFXMath.ThrowOrbitCamera(standP, 0, 70)
+local tp1, _, tfov1 = RollFXMath.ThrowOrbitCamera(standP, 1, 70)
+local wp1 = RollFXMath.WindupCamera(standP, 1, 70)
+Runner.assertTrue(math.abs(tp0.X - wp1.X) < 1e-6 and math.abs(tp0.Z - wp1.Z) < 1e-6, "Throw orbit starts where the wind-up ended (no camera pop)")
+Runner.assertTrue(math.abs(tp1.X - 1.8) < 1e-6 and math.abs(tp1.Z - 8.2) < 1e-6, "Throw orbit ends at the aim camera so the chase cam can take over")
+Runner.assertEq(tfov1, 70, "Throw orbit ends at the base FOV")
+Runner.assertEq(RollFXMath.PopTier(1, false), 1, "Common is tier 1")
+Runner.assertEq(RollFXMath.PopTier(3, false), 2, "Rare is tier 2")
+Runner.assertEq(RollFXMath.PopTier(4, false), 3, "Epic is tier 3")
+Runner.assertEq(RollFXMath.PopTier(5, false), 4, "Legendary is tier 4")
+Runner.assertEq(RollFXMath.PopTier(2, true), 3, "Lucky catches are at least tier 3")
+
+-- Size-ladder & odds escalation tests
+Runner.assertEq(RollFXMath.FormatComma(6), "6", "FormatComma single digit")
+Runner.assertEq(RollFXMath.FormatComma(170), "170", "FormatComma 3 digits")
+Runner.assertEq(RollFXMath.FormatComma(1250), "1,250", "FormatComma thousands")
+Runner.assertEq(RollFXMath.FormatComma(2400000), "2.4M", "FormatComma millions")
+Runner.assertEq(RollFXMath.OddsText(170), "[1 in 170]", "OddsText formatting")
+local cBase = RollFXMath.OddsColor(2)
+Runner.assertTrue(cBase.R == 1 and cBase.G == 1 and cBase.B == 1, "Base odds are white")
+local cRare = RollFXMath.OddsColor(200)
+Runner.assertTrue(cRare.R < 1 or cRare.G < 1 or cRare.B < 1, "Rare+ odds get colored")
+Runner.assertTrue(RollFXMath.EggScaleForStep(0) == 1, "Base egg scale is 1")
+Runner.assertTrue(RollFXMath.EggScaleForStep(2) > RollFXMath.EggScaleForStep(1), "Egg scale increases with each size step")
+
+local sched0 = RollFXMath.BuildSizeSchedule(0)
+Runner.assertEq(#sched0, 1, "Normal size has 1 initial step")
+Runner.assertEq(sched0[1].calloutCount, 0, "Normal size has no disappearing callout")
+
+local sched2 = RollFXMath.BuildSizeSchedule(2)
+Runner.assertEq(#sched2, 3, "LARGE (2 steps) has 3 beats: base, BIG, LARGE")
+Runner.assertEq(sched2[2].step, 1, "Second beat is BIG (step 1)")
+Runner.assertEq(sched2[2].calloutCount, 1, "BIG pops 1 disappearing callout")
+Runner.assertEq(sched2[3].step, 2, "Third beat is LARGE (step 2)")
+Runner.assertEq(sched2[3].calloutCount, 2, "LARGE pops 2 disappearing callouts")
+
+local prevOdds = 0
+for s = 0, 5 do
+	local odd = PetRoll.ComputeOneIn("None", s)
+	Runner.assertTrue(odd > prevOdds, "ComputeOneIn strictly grows per step")
+	prevOdds = odd
+end
+local rolledSample = PetRoll.RollForDistance(100, 1, Random.new(42))
+Runner.assertEq(
+	PetRoll.ComputeOneIn(rolledSample.mutation, rolledSample.sizeSteps),
+	rolledSample.oneIn,
+	"ComputeOneIn at final step matches pet.oneIn"
+)
 
 print("ALL SHARED TESTS PASSED")
